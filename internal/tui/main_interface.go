@@ -391,7 +391,9 @@ func MainKeywordValidationIssues(state MainKeywordState) []string {
 		return issues
 	}
 	for i, row := range rows {
-		if strings.TrimSpace(row.SearchTerm) == "" {
+		allowGeneLocusFallback := strings.EqualFold(strings.TrimSpace(state.DatabaseID), "ncbi") &&
+			searchType.ShowsGeneLocus && strings.TrimSpace(row.GeneLocus) != ""
+		if strings.TrimSpace(row.SearchTerm) == "" && !allowGeneLocusFallback {
 			issues = append(issues, fmt.Sprintf("Row %d is missing search term.", i+1))
 		}
 		if state.DatabaseID == "cyp" && state.SpeciesMode == "custom" && strings.TrimSpace(row.SpeciesLabel) == "" {

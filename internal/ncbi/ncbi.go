@@ -416,12 +416,12 @@ func (c *Client) FetchGeneQuerySequence(ctx context.Context, species model.Speci
 
 type eSearchGenericResponse struct {
 	SearchResult struct {
-		Count        string   `json:"count"`
-		IDs          []string `json:"idlist"`
-		QueryKey     string   `json:"querykey"`
-		WebEnv       string   `json:"webenv"`
-		Translation  []string `json:"translationstack"`
-		TranslationS string   `json:"querytranslation"`
+		Count            string          `json:"count"`
+		IDs              []string        `json:"idlist"`
+		QueryKey         string          `json:"querykey"`
+		WebEnv           string          `json:"webenv"`
+		TranslationStack json.RawMessage `json:"translationstack"`
+		QueryTranslation json.RawMessage `json:"querytranslation"`
 	} `json:"esearchresult"`
 }
 

@@ -723,6 +723,22 @@ func TestMainNCBIKeywordShowsGeneLocusPriorityMenuOnlyForSupportedSearchTypes(t 
 	}
 }
 
+func TestMainKeywordValidationAllowsNCBIGeneLocusFallbackWithoutSearchTerm(t *testing.T) {
+	state := MainKeywordState{
+		DatabaseID:   "ncbi",
+		SearchTypeID: "protein",
+		Rows:         []MainKeywordRow{{SearchTerm: "~", GeneLocus: "LOC_Os01g40860"}},
+	}
+	if issues := MainKeywordValidationIssues(state); len(issues) != 0 {
+		t.Fatalf("NCBI Gene locus fallback row should pass input validation, got %v", issues)
+	}
+
+	state.Rows[0].GeneLocus = ""
+	if issues := MainKeywordValidationIssues(state); len(issues) == 0 {
+		t.Fatal("row with neither Search term nor Gene locus must still fail validation")
+	}
+}
+
 func TestMainGeneLocusPriorityOptions(t *testing.T) {
 	options := mainGeneLocusPriorityOptions()
 	if got, want := len(options), 3; got != want {

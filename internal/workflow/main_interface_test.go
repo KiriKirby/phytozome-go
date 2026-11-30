@@ -79,6 +79,31 @@ func TestNCBIGeneLocusPrioritySearchesLocusThenSearchTerm(t *testing.T) {
 	}
 }
 
+func TestNCBIGeneLocusPriorityWithEmptyLocusUsesSearchTerm(t *testing.T) {
+	w := NewBlastWizard(nil)
+	w.source = keywordMapSource{rowsByKeyword: map[string][]model.KeywordResultRow{
+		"PAL1": {{SourceDatabase: "ncbi", ProteinID: "NP_search_term"}},
+	}}
+	groups, err := w.searchMainKeywordGroupsWithGeneLocusPriorityProgress(
+		context.Background(),
+		model.SpeciesCandidate{GenomeLabel: "Arabidopsis thaliana"},
+		[]string{"PAL1"},
+		[]string{""},
+		false,
+		tui.GeneLocusPriorityNCBI,
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("NCBI Gene locus priority empty-locus fallback: %v", err)
+	}
+	if len(groups) != 1 || len(groups[0].Rows) != 1 || groups[0].Rows[0].ProteinID != "NP_search_term" {
+		t.Fatalf("empty Gene locus did not fall back to Search term: %#v", groups)
+	}
+	if groups[0].Rows[0].SearchType == "NCBI Gene locus priority" {
+		t.Fatalf("Search term fallback must not be labeled as a Gene locus hit: %#v", groups[0].Rows[0])
+	}
+}
+
 func TestCYPRowSearchUsesSpeciesLabelNotCompositeSelectorKey(t *testing.T) {
 	w := NewBlastWizard(nil)
 	src := keywordMapSource{name: "cyp", rowsByKeyword: map[string][]model.KeywordResultRow{"CYP84A6": {{LabelName: "CYP84A6"}}}}
@@ -210,6 +235,18 @@ func TestMainAutoIdentifyMissingCellsOnlyTreatsEmptyAsBlank(t *testing.T) {
 	missing := mainKeywordMissingSymbolIndexes(rows, indexes)
 	if len(missing) != 1 || missing[0] != 0 {
 		t.Fatalf("expected only the truly empty Symbol name cell to be auto-fillable, got %#v", missing)
+	}
+}
+
+func TestMainKeywordGeneLocusFallbackIndexesSelectOnlyMissingSearchTerms(t *testing.T) {
+	rows := []tui.MainKeywordRow{
+		{SearchTerm: "AK119571", GeneLocus: "LOC_Os01g40860"},
+		{SearchTerm: "", GeneLocus: "LOC_Os01g40870"},
+		{SearchTerm: "", GeneLocus: ""},
+	}
+	got := mainKeywordGeneLocusFallbackIndexes(rows)
+	if len(got) != 1 || got[0] != 1 {
+		t.Fatalf("fallback indexes = %#v, want [1]", got)
 	}
 }
 

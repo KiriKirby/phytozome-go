@@ -272,6 +272,20 @@ func TestNCBIAPIKeyIsNormalizedToLowercase(t *testing.T) {
 	}
 }
 
+func TestGenericESearchAcceptsStructuredTranslationStack(t *testing.T) {
+	client := NewClient(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return stringResponse(http.StatusOK, `{"esearchresult":{"count":"1","idlist":["101427"],"webenv":"NCBI_ENV","querykey":"1","translationstack":[{"term":"AK101427[All Fields]","field":"All Fields","count":"1","explode":"N"},"GROUP"],"querytranslation":"AK101427[All Fields]"}}`), nil
+	})})
+
+	ids, webEnv, queryKey, total, err := client.searchGenericIDs(context.Background(), SearchTypeByID("gene"), "AK101427", 20)
+	if err != nil {
+		t.Fatalf("searchGenericIDs returned error: %v", err)
+	}
+	if total != 1 || len(ids) != 1 || ids[0] != "101427" || webEnv != "NCBI_ENV" || queryKey != "1" {
+		t.Fatalf("unexpected ESearch result: ids=%v webEnv=%q queryKey=%q total=%d", ids, webEnv, queryKey, total)
+	}
+}
+
 func TestFetchSpeciesCandidatesReturnsOnlySearchableNCBISearchTypes(t *testing.T) {
 	client := NewClient(nil)
 	candidates, err := client.FetchSpeciesCandidates(context.Background())

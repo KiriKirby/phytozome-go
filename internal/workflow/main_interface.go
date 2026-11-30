@@ -304,11 +304,33 @@ func (w *BlastWizard) runMainKeywordAction(ctx context.Context, state tui.MainIn
 	if priorityDatabase == "" && state.Keyword.PLAZAGeneLocusPriority {
 		priorityDatabase = tui.GeneLocusPriorityPLAZA
 	}
-	if _, isNCBI := src.(*ncbi.Client); isNCBI && ncbi.SearchTypeByID(state.Keyword.SearchTypeID).ShowsGeneLocus && (priorityDatabase == tui.GeneLocusPriorityNCBI || priorityDatabase == tui.GeneLocusPriorityPLAZA || hasNonEmptyStrings(manualGeneLoci)) {
-		if priorityDatabase == "" || priorityDatabase == tui.GeneLocusPriorityNone {
-			priorityDatabase = tui.GeneLocusPriorityNCBI
+	selectiveGeneLocusFallback := make([]string, len(manualGeneLoci))
+	if _, isNCBI := src.(*ncbi.Client); isNCBI && ncbi.SearchTypeByID(state.Keyword.SearchTypeID).ShowsGeneLocus && priorityDatabase == tui.GeneLocusPriorityNone {
+		fallbackIndexes := mainKeywordGeneLocusFallbackIndexes(rows)
+		if len(fallbackIndexes) > 0 {
+			choice, choiceErr := w.confirmMainGeneLocusFallback(len(fallbackIndexes))
+			if choiceErr != nil {
+				return choiceErr
+			}
+			if choice != mainAutoIdentifyAuto {
+				return prompt.ErrBackToQueryInput
+			}
+			for _, index := range fallbackIndexes {
+				keywords[index] = manualGeneLoci[index]
+				selectiveGeneLocusFallback[index] = manualGeneLoci[index]
+			}
 		}
-		preloadedGroups, err = w.searchMainKeywordGroupsWithGeneLocusPriority(ctx, selected, keywords, manualGeneLoci, wide, priorityDatabase)
+	}
+	geneLociForSearch := manualGeneLoci
+	if priorityDatabase == tui.GeneLocusPriorityNone {
+		geneLociForSearch = selectiveGeneLocusFallback
+	}
+	if _, isNCBI := src.(*ncbi.Client); isNCBI && ncbi.SearchTypeByID(state.Keyword.SearchTypeID).ShowsGeneLocus && (priorityDatabase == tui.GeneLocusPriorityNCBI || priorityDatabase == tui.GeneLocusPriorityPLAZA || hasNonEmptyStrings(selectiveGeneLocusFallback)) {
+		searchDatabase := priorityDatabase
+		if searchDatabase == tui.GeneLocusPriorityNone {
+			searchDatabase = tui.GeneLocusPriorityNCBI
+		}
+		preloadedGroups, err = w.searchMainKeywordGroupsWithGeneLocusPriority(ctx, selected, keywords, geneLociForSearch, wide, searchDatabase)
 		if err != nil {
 			return err
 		}
@@ -1103,6 +1125,31 @@ func (w *BlastWizard) confirmMainAutoIdentify(title string, needed bool, message
 	}
 }
 
+func (w *BlastWizard) confirmMainGeneLocusFallback(count int) (mainAutoIdentifyChoice, error) {
+	if count <= 0 {
+		return mainAutoIdentifyNone, nil
+	}
+	rowLabel := "row"
+	if count != 1 {
+		rowLabel = "rows"
+	}
+	result, err := tui.RunActionModalPage(tui.ActionModalPage{
+		Path:         w.tuiPath("Main", "Gene locus fallback"),
+		Title:        "Gene locus fallback",
+		Message:      fmt.Sprintf("%d %s have an empty or ~ Search term but a Gene locus value. Use Gene locus to search those rows?", count, rowLabel),
+		Actions:      []tui.Action{{Value: string(mainAutoIdentifyClose), Label: tui.ButtonClose, Shortcut: tui.ShortcutBack}},
+		ConfirmText:  "Use Gene locus",
+		ConfirmValue: string(mainAutoIdentifyAuto),
+	})
+	if err != nil {
+		return mainAutoIdentifyNone, err
+	}
+	if mainAutoIdentifyChoice(result.Value) == mainAutoIdentifyAuto {
+		return mainAutoIdentifyAuto, nil
+	}
+	return mainAutoIdentifyClose, nil
+}
+
 func mainKeywordRowsForWorkflow(rows []tui.MainKeywordRow) ([]tui.MainKeywordRow, []int) {
 	out := make([]tui.MainKeywordRow, 0, len(rows))
 	indexes := make([]int, 0, len(rows))
@@ -1143,6 +1190,16 @@ func mainKeywordMissingSymbolIndexes(rows []tui.MainKeywordRow, workflowIndexes 
 		}
 		if mainEditableCellIsBlank(row.SymbolName) {
 			out = append(out, workflowIndex)
+		}
+	}
+	return out
+}
+
+func mainKeywordGeneLocusFallbackIndexes(rows []tui.MainKeywordRow) []int {
+	out := make([]int, 0, len(rows))
+	for i, row := range rows {
+		if strings.TrimSpace(row.SearchTerm) == "" && strings.TrimSpace(row.GeneLocus) != "" {
+			out = append(out, i)
 		}
 	}
 	return out
