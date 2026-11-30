@@ -78,12 +78,21 @@ if ($generatedConfig -match '(?m)^\s*show_close_tab_button_in_tabs\s*=') {
 }
 foreach ($requiredConfig in @(
     'use_fancy_tab_bar = true',
+    'max_fps = 30',
+    'initial_cols = 120',
+    'initial_rows = 34',
+    'PHGO_WEZTERM_RENDERER = renderer_kind',
     "window_decorations = is_windows and 'INTEGRATED_BUTTONS|RESIZE'",
     "integrated_title_button_style = 'Windows'",
     "integrated_title_buttons = { 'Hide', 'Maximize', 'Close' }"
 )) {
     if (-not $generatedConfig.Contains($requiredConfig)) {
         throw "Generated WezTerm config is missing required window/tab setting: $requiredConfig"
+    }
+}
+foreach ($forbiddenConfig in @('max_fps = 120')) {
+    if ($generatedConfig.Contains($forbiddenConfig)) {
+        throw "Generated WezTerm config contains fixed/obsolete display setting: $forbiddenConfig"
     }
 }
 Remove-Item -LiteralPath (Join-Path $bundleDir "phytozome-go-window-icon.png") -Force -ErrorAction SilentlyContinue

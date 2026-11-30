@@ -113,6 +113,36 @@ func selectFileSystem(title string, defaultDir string) (string, error) {
 	return selectFileWindowsPowerShell(title, defaultDir)
 }
 
+func selectFilesSystem(title string, defaultDir string) ([]string, error) {
+	powershell, err := exec.LookPath("powershell.exe")
+	if err != nil {
+		powershell, err = exec.LookPath("powershell")
+		if err != nil {
+			return nil, err
+		}
+	}
+	script := strings.Join([]string{
+		`Add-Type -AssemblyName System.Windows.Forms`,
+		`$dialog = New-Object System.Windows.Forms.OpenFileDialog`,
+		`$dialog.Title = $args[0]`,
+		`$dialog.InitialDirectory = $args[1]`,
+		`$dialog.CheckFileExists = $true`,
+		`$dialog.CheckPathExists = $true`,
+		`$dialog.Multiselect = $true`,
+		`$result = $dialog.ShowDialog()`,
+		`if ($result -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.FileNames | ForEach-Object { [Console]::Out.WriteLine($_) }; exit 0 }`,
+		`exit 2`,
+	}, "; ")
+	out, err := exec.Command(powershell, "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", script, title, defaultDir).CombinedOutput()
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 2 {
+			return nil, ErrFileSelectionCancelled
+		}
+		return nil, fmt.Errorf("open Windows multi-file picker: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return strings.FieldsFunc(string(out), func(r rune) bool { return r == '\r' || r == '\n' }), nil
+}
+
 func selectPathWindowsNative(title string, defaultDir string, pickFolder bool) (string, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

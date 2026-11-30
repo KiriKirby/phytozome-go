@@ -3470,7 +3470,7 @@ func (p *Prompter) OpenSessionInput() (string, error) {
 	return strings.TrimSpace(result.Text), nil
 }
 
-func (p *Prompter) CanvasAddItemInput() (string, string, error) {
+func (p *Prompter) CanvasAddItemInput() (string, string, []string, error) {
 	result, err := tui.RunMultiLinePage(tui.MultiLinePage{
 		Path:           p.tuiPath("Startup", "Explore", "Canvas", "Add canvas"),
 		Title:          "Add canvas",
@@ -3481,15 +3481,37 @@ func (p *Prompter) CanvasAddItemInput() (string, string, error) {
 		AllowHome:      p.allowHome(true),
 		ConfirmText:    tui.ButtonApply,
 		AllowOpenFile:  true,
+		AllowOpenFiles: true,
 		OpenFileTitle:  "Open FASTA or session snapshot",
 	})
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	if navErr := tuiNavError(result.Nav, ErrBackToRowSelection); navErr != nil {
-		return "", "", navErr
+		return "", "", nil, navErr
 	}
-	return strings.TrimSpace(result.Text), strings.TrimSpace(result.SourcePath), nil
+	return strings.TrimSpace(result.Text), strings.TrimSpace(result.SourcePath), append([]string(nil), result.SourcePaths...), nil
+}
+
+func (p *Prompter) CanvasMultiFileMode(fileCount int) (string, error) {
+	result, err := tui.RunChoiceModalPage(tui.ChoiceModalPage{
+		Path:    p.tuiPath("Startup", "Explore", "Canvas", "Add canvas", "Multiple files"),
+		Title:   "Add multiple files",
+		Message: fmt.Sprintf("%d text/FASTA files were selected. Choose how to add them.", fileCount),
+		Choices: []tui.Choice{
+			{Value: "one", Label: "One canvas", Description: "Merge all selected files into one canvas; use the first file's first line as its name."},
+			{Value: "many", Label: "Multiple canvases", Description: "Create one canvas for each selected file."},
+		},
+		ConfirmText: tui.ButtonSelect,
+		AllowClose:  true,
+	})
+	if err != nil {
+		return "", err
+	}
+	if result.Value == "close" || result.Value == "" {
+		return "", ErrBackToRowSelection
+	}
+	return result.Value, nil
 }
 
 func (p *Prompter) CanvasAddRowsInput() (string, error) {

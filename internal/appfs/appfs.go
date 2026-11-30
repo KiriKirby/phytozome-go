@@ -106,6 +106,37 @@ func SelectFile(title string, defaultDir string) (string, error) {
 	return filepath.Abs(selected)
 }
 
+func SelectFiles(title string, defaultDir string) ([]string, error) {
+	defaultDir = strings.TrimSpace(defaultDir)
+	if defaultDir == "" {
+		var err error
+		defaultDir, err = ApplicationDir()
+		if err != nil {
+			return nil, err
+		}
+	}
+	selected, err := selectFilesSystem(title, defaultDir)
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, 0, len(selected))
+	for _, path := range selected {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			continue
+		}
+		absolute, absErr := filepath.Abs(path)
+		if absErr != nil {
+			return nil, absErr
+		}
+		paths = append(paths, absolute)
+	}
+	if len(paths) == 0 {
+		return nil, ErrFileSelectionCancelled
+	}
+	return paths, nil
+}
+
 func CacheDir(parts ...string) (string, error) {
 	base, err := CacheRoot()
 	if err != nil {

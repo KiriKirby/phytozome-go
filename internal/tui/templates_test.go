@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1520,6 +1521,70 @@ func TestResolveInputFileTextRejectsUnreadableFilePath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.txt")
 	if text, err := resolveInputFileText(`"` + path + `"`); err == nil || text != "" {
 		t.Fatalf("missing file should be rejected, got text=%q err=%v", text, err)
+	}
+}
+
+func TestResolveInputFileRecognizesWindowsQuotedMultiFileDrop(t *testing.T) {
+	dir := t.TempDir()
+	paths := []string{
+		filepath.Join(dir, "4CL at.fasta"),
+		filepath.Join(dir, "4CL lg.fasta"),
+		filepath.Join(dir, "4CL os.fasta"),
+	}
+	for _, path := range paths {
+		if err := os.WriteFile(path, []byte(">row\nMPEPTIDE\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dropped := `"` + strings.Join(paths, `" "`) + `"`
+	input, err := resolveInputFile(dropped)
+	if err != nil {
+		t.Fatalf("resolveInputFile returned error: %v", err)
+	}
+	if !reflect.DeepEqual(input.SourcePaths, paths) {
+		t.Fatalf("SourcePaths = %#v, want %#v", input.SourcePaths, paths)
+	}
+}
+
+func TestSplitDroppedPathListSupportsPOSIXForms(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want []string
+	}{
+		{name: "single quoted", text: `'/tmp/a file.fasta' '/tmp/b file.fasta'`, want: []string{"/tmp/a file.fasta", "/tmp/b file.fasta"}},
+		{name: "escaped spaces", text: `/tmp/a\ file.fasta /tmp/b\ file.fasta`, want: []string{"/tmp/a file.fasta", "/tmp/b file.fasta"}},
+		{name: "newline separated URIs", text: "file:///tmp/a%20file.fasta\nfile:///tmp/b%20file.fasta", want: []string{"file:///tmp/a%20file.fasta", "file:///tmp/b%20file.fasta"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := splitDroppedPathList(tt.text)
+			if err != nil {
+				t.Fatalf("splitDroppedPathList returned error: %v", err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("tokens = %#v, want %#v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestResolveInputFileRecognizesFileURIMultiFileDrop(t *testing.T) {
+	dir := t.TempDir()
+	paths := []string{filepath.Join(dir, "alpha file.fasta"), filepath.Join(dir, "beta file.fasta")}
+	uriTokens := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if err := os.WriteFile(path, []byte(">row\nMPEPTIDE\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		uriTokens = append(uriTokens, (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String())
+	}
+	input, err := resolveInputFile(strings.Join(uriTokens, "\n"))
+	if err != nil {
+		t.Fatalf("resolveInputFile returned error: %v", err)
+	}
+	if !reflect.DeepEqual(input.SourcePaths, paths) {
+		t.Fatalf("SourcePaths = %#v, want %#v", input.SourcePaths, paths)
 	}
 }
 

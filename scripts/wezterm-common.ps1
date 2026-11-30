@@ -90,9 +90,9 @@ local clean_cache_prog = './phgohelper.bin'
 local window_title = 'PHgo ($safeVersion)'
 local title_prefix = '__PHGO__|'
 
--- Select an actual hardware adapter, not just a power preference. On hybrid
--- Windows systems wgpu may otherwise return the first compatible integrated
--- adapter; CPU/fallback adapters are never acceptable for the PHgo bundle.
+-- Select an actual adapter, not just a power preference. Prefer a discrete
+-- GPU (CAD-style dedicated rendering), then integrated hardware. CPU WebGPU
+-- is an emergency fallback and is reported to the startup helper.
 local preferred_gpu = nil
 local ok_gpus, gpus = pcall(function()
   return wezterm.gui.enumerate_gpus()
@@ -103,21 +103,30 @@ if ok_gpus and gpus ~= nil then
   local best_rank = -1
   for _, gpu in ipairs(gpus) do
     local device_type = tostring(gpu.device_type or '')
-    if device_type ~= 'Cpu' then
-      local rank = (type_rank[device_type] or 1) * 100 + (backend_rank[tostring(gpu.backend or '')] or 0)
-      if preferred_gpu == nil or rank > best_rank then
-        preferred_gpu = gpu
-        best_rank = rank
-      end
+    local rank = (type_rank[device_type] or 1) * 100 + (backend_rank[tostring(gpu.backend or '')] or 0)
+    if preferred_gpu == nil or rank > best_rank then
+      preferred_gpu = gpu
+      best_rank = rank
     end
   end
 end
+local renderer_kind = 'unknown'
+local renderer_adapter = ''
+local renderer_is_cpu = false
 if preferred_gpu ~= nil then
+  renderer_adapter = tostring(preferred_gpu.name or '')
+  renderer_is_cpu = tostring(preferred_gpu.device_type or '') == 'Cpu'
+  renderer_kind = renderer_is_cpu and 'cpu-webgpu' or 'gpu-webgpu'
   wezterm.log_info('PHgo WebGPU adapter: ' .. tostring(preferred_gpu.name) ..
     ' [' .. tostring(preferred_gpu.device_type) .. ', ' .. tostring(preferred_gpu.backend) .. ']')
 elseif ok_gpus then
-  wezterm.log_error('PHgo could not enumerate a hardware WebGPU adapter; software fallback is disabled')
+  wezterm.log_error('PHgo could not enumerate a WebGPU adapter')
 end
+
+local renderer_environment = {
+  PHGO_WEZTERM_RENDERER = renderer_kind,
+  PHGO_WEZTERM_ADAPTER = renderer_adapter,
+}
 
 local function normalize_prog(value)
   if value == nil then
@@ -189,6 +198,7 @@ local function startup_spawn(cmd)
   return {
     cwd = (cmd ~= nil and cmd.cwd) or '.',
     args = args,
+    set_environment_variables = renderer_environment,
   }
 end
 
@@ -374,20 +384,20 @@ return {
   quit_when_all_windows_are_closed = true,
   exit_behavior = 'CloseOnCleanExit',
   default_prog = is_windows and { '.\\core.bin' } or { './core.bin' },
+  set_environment_variables = renderer_environment,
 
   front_end = 'WebGpu',
   webgpu_power_preference = 'HighPerformance',
-  webgpu_force_fallback_adapter = false,
+  webgpu_force_fallback_adapter = renderer_is_cpu,
   webgpu_preferred_adapter = preferred_gpu,
 
   font_size = 9.0,
   initial_cols = 120,
   initial_rows = 34,
   adjust_window_size_when_changing_font_size = false,
-  -- Support high-refresh 120 Hz-class displays. WebGPU FIFO/vsync still paces
-  -- lower-refresh surfaces, while 120 avoids the needless scheduler pressure
-  -- of the former 240 fps setting on common 60/120 Hz displays.
-  max_fps = 120,
+  -- PHgo is a TUI, not a game loop. A stable 30 Hz cap avoids click/resize
+  -- invalidation bursts and driver-side high-refresh presentation heuristics.
+  max_fps = 30,
   animation_fps = 1,
   cursor_blink_rate = 0,
   text_blink_rate = 0,

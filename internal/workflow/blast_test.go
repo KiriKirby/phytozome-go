@@ -6605,6 +6605,47 @@ func TestCanvasItemsFromInputUsesFastaFilenameTitle(t *testing.T) {
 	}
 }
 
+func TestCanvasItemsFromFilesMergeUsesFirstFileFirstLine(t *testing.T) {
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first.fasta")
+	second := filepath.Join(dir, "second.fasta")
+	if err := os.WriteFile(first, []byte(">first canvas title\nMPEPTIDE\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, []byte(">second\nMAAAA\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := NewBlastWizard(io.Discard)
+	items, err := w.canvasItemsFromFiles(context.Background(), []string{first, second}, 7, true)
+	if err != nil {
+		t.Fatalf("canvasItemsFromFiles returned error: %v", err)
+	}
+	if len(items) != 1 || items[0].Title != "first canvas title" || len(items[0].Rows) != 2 {
+		t.Fatalf("merged items = %#v", items)
+	}
+	if items[0].Rows[0].RowNumber != 1 || items[0].Rows[1].RowNumber != 2 {
+		t.Fatalf("row numbers = %d, %d; want 1, 2", items[0].Rows[0].RowNumber, items[0].Rows[1].RowNumber)
+	}
+}
+
+func TestCanvasItemsFromFilesCreatesOneCanvasPerFile(t *testing.T) {
+	dir := t.TempDir()
+	paths := []string{filepath.Join(dir, "alpha.fasta"), filepath.Join(dir, "beta.fasta")}
+	for index, path := range paths {
+		if err := os.WriteFile(path, []byte(fmt.Sprintf(">row%d\nMPEPTIDE\n", index+1)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := NewBlastWizard(io.Discard)
+	items, err := w.canvasItemsFromFiles(context.Background(), paths, 3, false)
+	if err != nil {
+		t.Fatalf("canvasItemsFromFiles returned error: %v", err)
+	}
+	if len(items) != 2 || items[0].Title != "alpha.fasta" || items[1].Title != "beta.fasta" {
+		t.Fatalf("items = %#v", items)
+	}
+}
+
 func TestCanvasItemsFromInputUsesNumericTitleWhenSourcePathBlank(t *testing.T) {
 	w := NewBlastWizard(io.Discard)
 	items, err := w.canvasItemsFromInput(context.Background(), ">query1\nMPEPTIDE\n", 3, "")

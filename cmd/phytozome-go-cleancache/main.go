@@ -33,6 +33,8 @@ const skipBundlePreflightEnv = "PHGO_SKIP_BUNDLE_PREFLIGHT"
 const autoAcceptUpdateEnv = "PHGO_AUTO_ACCEPT_UPDATE"
 const updateDebugLogEnv = "PHGO_UPDATE_DEBUG_LOG"
 const lastUpdateErrorEnv = "PHGO_LAST_UPDATE_ERROR"
+const weztermRendererEnv = "PHGO_WEZTERM_RENDERER"
+const weztermAdapterEnv = "PHGO_WEZTERM_ADAPTER"
 const maintenanceLockName = ".phgo-maintenance.lock"
 const windowsErrorSharingViolation syscall.Errno = 32
 const windowsErrorLockViolation syscall.Errno = 33
@@ -70,6 +72,7 @@ func main() {
 
 func run() error {
 	printStartupNotice()
+	printRendererNotice()
 	printLastUpdateErrorNotice()
 	appDir, err := applicationDir()
 	if err != nil {
@@ -133,6 +136,24 @@ func run() error {
 		return nil
 	}
 	return launchMainProgram(os.Args[1:])
+}
+
+func printRendererNotice() {
+	renderer := strings.TrimSpace(os.Getenv(weztermRendererEnv))
+	adapter := strings.TrimSpace(os.Getenv(weztermAdapterEnv))
+	switch renderer {
+	case "cpu-webgpu":
+		_, _ = fmt.Fprintln(os.Stdout)
+		_, _ = fmt.Fprintln(os.Stdout, "WARNING: WezTerm is using CPU WebGPU rendering.")
+		_, _ = fmt.Fprintln(os.Stdout, "GPU rendering was unavailable; PHgo will continue, but terminal drawing may be slower.")
+		if adapter != "" {
+			_, _ = fmt.Fprintf(os.Stdout, "Renderer: %s\n", adapter)
+		}
+	case "gpu-webgpu":
+		if adapter != "" {
+			_, _ = fmt.Fprintf(os.Stdout, "WezTerm renderer: GPU WebGPU (%s)\n", adapter)
+		}
+	}
 }
 
 type bundleMaintenanceLease struct {

@@ -160,14 +160,30 @@ func (w *BlastWizard) runCanvasMode(ctx context.Context, state canvasLaunchState
 			state.Items[state.CurrentItem].Title = strings.TrimSpace(name)
 			state.SaveBaseName = canvasDefaultSaveName(state.Items)
 		case "add_item":
-			input, sourcePath, inputErr := w.prompt.CanvasAddItemInput()
+			input, sourcePath, sourcePaths, inputErr := w.prompt.CanvasAddItemInput()
 			if inputErr != nil {
 				if inputErr == prompt.ErrBackToRowSelection {
 					continue
 				}
 				return inputErr
 			}
-			items, itemErr := w.canvasItemsFromInput(ctx, strings.TrimSpace(input), state.NextNumericID, sourcePath)
+			var items []model.CanvasItem
+			var itemErr error
+			if len(sourcePaths) > 1 {
+				mode, modeErr := w.prompt.CanvasMultiFileMode(len(sourcePaths))
+				if modeErr != nil {
+					if modeErr == prompt.ErrBackToRowSelection {
+						continue
+					}
+					return modeErr
+				}
+				items, itemErr = w.canvasItemsFromFiles(ctx, sourcePaths, state.NextNumericID, mode == "one")
+			} else {
+				if len(sourcePaths) == 1 {
+					sourcePath = sourcePaths[0]
+				}
+				items, itemErr = w.canvasItemsFromInput(ctx, strings.TrimSpace(input), state.NextNumericID, sourcePath)
+			}
 			if itemErr != nil {
 				if infoErr := w.showInfo("Canvas", itemErr.Error(), prompt.ErrBackToDatabaseSelection); infoErr != nil {
 					return infoErr
@@ -288,6 +304,89 @@ func (w *BlastWizard) runCanvasMode(ctx context.Context, state canvasLaunchState
 			continue
 		}
 	}
+}
+
+func (w *BlastWizard) canvasItemsFromFiles(ctx context.Context, paths []string, index int, merge bool) ([]model.CanvasItem, error) {
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("no canvas files were selected")
+	}
+	items := make([]model.CanvasItem, 0, len(paths))
+	mergedRows := make([]model.CanvasRow, 0)
+	mergedTitle := ""
+	for fileIndex, path := range paths {
+		path = strings.TrimSpace(path)
+		if path == "" {
+			continue
+		}
+		if strings.EqualFold(filepath.Ext(path), ".pgo") {
+			return nil, fmt.Errorf("multiple-file Canvas import accepts text/FASTA files only; add .pgo snapshots separately")
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", filepath.Base(path), err)
+		}
+		text := string(data)
+		if fileIndex == 0 {
+			mergedTitle = canvasTitleFromFirstLine(text)
+			if mergedTitle == "" {
+				mergedTitle = canvasImportedFileShortName(filepath.Base(path))
+			}
+		}
+		rows, err := w.canvasRowsFromFastaInput(text, true)
+		if err != nil {
+			return nil, fmt.Errorf("parse %s: %w", filepath.Base(path), err)
+		}
+		if merge {
+			mergedRows = append(mergedRows, rows...)
+			continue
+		}
+		item := model.CanvasItem{
+			Title:        canvasImportedFileShortName(filepath.Base(path)),
+			Kind:         model.CanvasKindFasta,
+			Rows:         rows,
+			Selected:     make([]bool, len(rows)),
+			ImportedFrom: "fasta",
+		}
+		updateCanvasItemSubtitle(&item)
+		items = append(items, item)
+	}
+	if merge {
+		for rowIndex := range mergedRows {
+			mergedRows[rowIndex].RowNumber = 0
+		}
+		mergedRows = assignCanvasRowNumbers(mergedRows, 1)
+		item := model.CanvasItem{
+			Title:        firstNonEmptyCanvasTitle(mergedTitle, fmt.Sprintf("%d", index)),
+			Kind:         model.CanvasKindFasta,
+			Rows:         mergedRows,
+			Selected:     make([]bool, len(mergedRows)),
+			ImportedFrom: "fasta",
+		}
+		updateCanvasItemSubtitle(&item)
+		items = append(items, item)
+	}
+	if len(items) == 0 {
+		return nil, fmt.Errorf("selected files contained no canvas data")
+	}
+	_ = ctx
+	return items, nil
+}
+
+func canvasTitleFromFirstLine(text string) string {
+	text = strings.TrimPrefix(text, "\ufeff")
+	if cut := strings.IndexAny(text, "\r\n"); cut >= 0 {
+		text = text[:cut]
+	}
+	return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), ">"))
+}
+
+func firstNonEmptyCanvasTitle(values ...string) string {
+	for _, value := range values {
+		if value = strings.TrimSpace(value); value != "" {
+			return value
+		}
+	}
+	return "1"
 }
 
 func (w *BlastWizard) refreshCanvasTreeInteractive(ctx context.Context, state *canvasLaunchState, settings phylo.TreeSettings) error {

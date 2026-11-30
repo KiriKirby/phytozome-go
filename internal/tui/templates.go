@@ -22,6 +22,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/KiriKirby/phytozome-go/internal/appfs"
@@ -139,16 +140,18 @@ type MultiLinePage struct {
 	SkipText           string
 	SkipShortcut       string
 	AllowOpenFile      bool
+	AllowOpenFiles     bool
 	OpenFileTitle      string
 	OpenFileDefaultDir string
 	Hints              []string
 }
 
 type MultiLineResult struct {
-	Text       string
-	Nav        NavAction
-	Action     string
-	SourcePath string
+	Text        string
+	Nav         NavAction
+	Action      string
+	SourcePath  string
+	SourcePaths []string
 }
 
 type TableColumn struct {
@@ -2953,6 +2956,7 @@ func RunMultiLinePage(page MultiLinePage) (MultiLineResult, error) {
 		}
 		result.Text = text
 		result.SourcePath = input.SourcePath
+		result.SourcePaths = append([]string(nil), input.SourcePaths...)
 		if text == "" && strings.TrimSpace(page.EmptyAction) != "" {
 			result.Action = strings.TrimSpace(page.EmptyAction)
 		} else {
@@ -2972,6 +2976,7 @@ func RunMultiLinePage(page MultiLinePage) (MultiLineResult, error) {
 		}
 		result.Text = text
 		result.SourcePath = input.SourcePath
+		result.SourcePaths = append([]string(nil), input.SourcePaths...)
 		result.Action = firstNonEmptyText(page.SecondaryAction, "secondary")
 		app.Stop()
 	}
@@ -2998,11 +3003,20 @@ func RunMultiLinePage(page MultiLinePage) (MultiLineResult, error) {
 		pasteStatus.view.SetTextColor(tview.Styles.SecondaryTextColor)
 		pasteStatus.view.SetText("Opening file picker...")
 		var selected string
+		var selectedPaths []string
 		var openErr error
 		if !app.Suspend(func() {
-			selected, openErr = appfs.SelectFile(title, defaultDir)
+			if page.AllowOpenFiles {
+				selectedPaths, openErr = appfs.SelectFiles(title, defaultDir)
+			} else {
+				selected, openErr = appfs.SelectFile(title, defaultDir)
+			}
 		}) {
-			selected, openErr = appfs.SelectFile(title, defaultDir)
+			if page.AllowOpenFiles {
+				selectedPaths, openErr = appfs.SelectFiles(title, defaultDir)
+			} else {
+				selected, openErr = appfs.SelectFile(title, defaultDir)
+			}
 		}
 		if errors.Is(openErr, appfs.ErrFileSelectionCancelled) {
 			pasteStatus.view.SetText("")
@@ -3015,7 +3029,12 @@ func RunMultiLinePage(page MultiLinePage) (MultiLineResult, error) {
 			app.SetFocus(area)
 			return
 		}
-		area.SetText(selected, true)
+		if page.AllowOpenFiles {
+			result.SourcePaths = append([]string(nil), selectedPaths...)
+			area.SetText(strings.Join(selectedPaths, "\n"), true)
+		} else {
+			area.SetText(selected, true)
+		}
 		pasteStatus.view.SetText("")
 		app.SetFocus(area)
 	}
@@ -13629,12 +13648,20 @@ func runInlinePaste(app *tview.Application, status *pasteStatus, insert func(str
 }
 
 type resolvedInputText struct {
-	Text       string
-	SourcePath string
+	Text        string
+	SourcePath  string
+	SourcePaths []string
 }
 
 func resolveInputFile(text string) (resolvedInputText, error) {
 	text = strings.TrimSpace(text)
+	paths, multiple, err := pastedFilePaths(text)
+	if err != nil {
+		return resolvedInputText{}, err
+	}
+	if multiple {
+		return resolvedInputText{Text: text, SourcePaths: paths}, nil
+	}
 	path, ok, err := pastedFilePath(text)
 	if err != nil {
 		return resolvedInputText{}, err
@@ -13654,6 +13681,85 @@ func resolveInputFile(text string) (resolvedInputText, error) {
 		return resolvedInputText{}, fmt.Errorf("read %s: %w", filepath.Base(path), err)
 	}
 	return resolvedInputText{Text: fileText, SourcePath: path}, nil
+}
+
+func pastedFilePaths(text string) ([]string, bool, error) {
+	tokens, err := splitDroppedPathList(text)
+	if err != nil {
+		return nil, true, err
+	}
+	if len(tokens) < 2 {
+		return nil, false, nil
+	}
+	paths := make([]string, 0, len(tokens))
+	for _, token := range tokens {
+		path, ok, pathErr := pastedFilePath(token)
+		if pathErr != nil {
+			return nil, true, pathErr
+		}
+		if !ok {
+			return nil, false, nil
+		}
+		paths = append(paths, path)
+	}
+	return paths, true, nil
+}
+
+func splitDroppedPathList(text string) ([]string, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return nil, nil
+	}
+	var tokens []string
+	var current strings.Builder
+	var quote rune
+	escaped := false
+	flush := func() {
+		if token := strings.TrimSpace(current.String()); token != "" {
+			tokens = append(tokens, token)
+		}
+		current.Reset()
+	}
+	runes := []rune(text)
+	for index, r := range runes {
+		if quote != 0 {
+			if r == quote {
+				quote = 0
+				continue
+			}
+			current.WriteRune(r)
+			continue
+		}
+		if escaped {
+			current.WriteRune(r)
+			escaped = false
+			continue
+		}
+		switch {
+		case r == '\'' || r == '"':
+			quote = r
+		case r == '\\':
+			// Preserve Windows path separators. POSIX drag/drop commonly uses
+			// a backslash only to escape whitespace or quotes.
+			if index+1 < len(runes) && (unicode.IsSpace(runes[index+1]) || runes[index+1] == '\'' || runes[index+1] == '"') {
+				escaped = true
+			} else {
+				current.WriteRune(r)
+			}
+		case unicode.IsSpace(r):
+			flush()
+		default:
+			current.WriteRune(r)
+		}
+	}
+	if quote != 0 {
+		return nil, fmt.Errorf("file path quote is not closed")
+	}
+	if escaped {
+		current.WriteRune('\\')
+	}
+	flush()
+	return tokens, nil
 }
 
 func resolveInputFileText(text string) (string, error) {
@@ -13721,7 +13827,11 @@ func pastedFilePath(text string) (string, bool, error) {
 			path = path[1:]
 		}
 		if u.Host != "" && runtime.GOOS == "windows" {
-			path = `\\` + u.Host + filepath.FromSlash(path)
+			if len(u.Host) == 2 && u.Host[1] == ':' {
+				path = u.Host + filepath.FromSlash(path)
+			} else {
+				path = `\\` + u.Host + filepath.FromSlash(path)
+			}
 		}
 	}
 	path = filepath.Clean(filepath.FromSlash(path))
