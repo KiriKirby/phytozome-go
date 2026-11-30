@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -300,6 +301,7 @@ func (w *BlastWizard) runMainKeywordAction(ctx context.Context, state tui.MainIn
 	var preloadedGroups []model.KeywordSearchGroup
 	var preloaded bool
 	var stateChanged bool
+	var ncbiRecoveryDeferred bool
 	priorityDatabase := strings.ToLower(strings.TrimSpace(state.Keyword.GeneLocusPriorityDatabase))
 	if priorityDatabase == "" && state.Keyword.PLAZAGeneLocusPriority {
 		priorityDatabase = tui.GeneLocusPriorityPLAZA
@@ -320,6 +322,17 @@ func (w *BlastWizard) runMainKeywordAction(ctx context.Context, state tui.MainIn
 				selectiveGeneLocusFallback[index] = manualGeneLoci[index]
 			}
 		}
+	}
+	if _, isNCBI := src.(*ncbi.Client); isNCBI && priorityDatabase == tui.GeneLocusPriorityNone && !hasNonEmptyStrings(selectiveGeneLocusFallback) {
+		// Ordinary NCBI mode must expose the row's strict Gene-locus choice
+		// between the complete Search term and query recovery, so preload the
+		// complete searches without invoking recovery here.
+		preloadedGroups, err = w.searchOrdinaryNCBICompleteTerms(ctx, selected, keywords, wide)
+		if err != nil {
+			return err
+		}
+		preloaded = true
+		ncbiRecoveryDeferred = true
 	}
 	geneLociForSearch := manualGeneLoci
 	if priorityDatabase == tui.GeneLocusPriorityNone {
@@ -391,7 +404,72 @@ func (w *BlastWizard) runMainKeywordAction(ctx context.Context, state tui.MainIn
 		state.ActiveTab = "keyword"
 		return mainInterfaceStateUpdate{state: state}
 	}
+	if ncbiRecoveryDeferred {
+		preloadedGroups, err = w.resolveOrdinaryNCBIEmptyResults(ctx, selected, preloadedGroups, manualGeneLoci, wide)
+		if err != nil {
+			return err
+		}
+	}
 	return w.executeMainKeywordRows(ctx, selected, keywords, manualLabels, manualGeneLoci, wide, false, false, preloadedGroups)
+}
+
+func (w *BlastWizard) searchOrdinaryNCBICompleteTerms(ctx context.Context, selected model.SpeciesCandidate, keywords []string, wide bool) ([]model.KeywordSearchGroup, error) {
+	return tui.RunProgressTaskValueContext(tui.TaskPage{
+		Path:        w.tuiPath("Keyword", "Searching"),
+		Title:       "Searching complete NCBI terms",
+		Description: "Searching every complete Search term before Gene locus or identifier recovery.",
+		Initial:     "Searching complete NCBI terms...",
+		Total:       len(keywords),
+		CancelError: prompt.ErrBackToQueryInput,
+	}, func(taskCtx context.Context, update func(int, string)) ([]model.KeywordSearchGroup, error) {
+		return w.searchOrdinaryNCBICompleteTermsProgress(mergeContexts(ctx, taskCtx), selected, keywords, wide, update)
+	})
+}
+
+func (w *BlastWizard) searchOrdinaryNCBICompleteTermsProgress(ctx context.Context, selected model.SpeciesCandidate, keywords []string, wide bool, update func(int, string)) ([]model.KeywordSearchGroup, error) {
+	results := make([]keywordSearchResult, len(keywords))
+	workers := keywordSearchWorkerCountForSource(w.source, selected, len(keywords))
+	if workers < 1 {
+		workers = 1
+	}
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	var progressMu sync.Mutex
+	completed := 0
+	for worker := 0; worker < workers; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for index := range jobs {
+				started := time.Now()
+				rows, err := w.searchKeywordRowsWithTimeout(ctx, selected, keywords[index], wide)
+				results[index] = keywordSearchResult{index: index, started: started, ended: time.Now(), rows: rows, err: err}
+				progressMu.Lock()
+				completed++
+				current := completed
+				progressMu.Unlock()
+				safeProgress(update)(current, fmt.Sprintf("Searched complete NCBI terms... %d/%d", current, len(keywords)))
+			}
+		}()
+	}
+	for index := range keywords {
+		if ctx.Err() != nil {
+			break
+		}
+		jobs <- index
+	}
+	close(jobs)
+	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	for index, result := range results {
+		if result.err != nil {
+			return nil, &keywordSearchRecoveryError{Result: result, Keyword: keywords[index], Index: index, Total: len(keywords), Err: result.err}
+		}
+		w.storeKeywordRowsForCurrentSource(selected, keywords[index], result.rows)
+	}
+	return buildKeywordSearchGroups(keywords, nil, results, wide), nil
 }
 
 func (w *BlastWizard) searchCYPKeywordRows(ctx context.Context, src source.DataSource, rows []tui.MainKeywordRow, wide bool) ([]model.KeywordSearchGroup, error) {
@@ -600,7 +678,13 @@ func (w *BlastWizard) searchMainKeywordGroupsWithGeneLocusPriorityProgressSkippi
 					if priorityDatabase == tui.GeneLocusPriorityPLAZA && lookup != nil {
 						rows, _ = lookup.SearchGeneLocus(ctx, locus)
 					} else if priorityDatabase == tui.GeneLocusPriorityNCBI {
-						rows, _ = w.searchKeywordRowsWithTimeout(ctx, selected, locus, wide)
+						if locusSearcher, ok := w.source.(interface {
+							SearchKeywordRowsByGeneLocus(context.Context, model.SpeciesCandidate, string) ([]model.KeywordResultRow, error)
+						}); ok {
+							rows, _ = locusSearcher.SearchKeywordRowsByGeneLocus(ctx, selected, locus)
+						} else {
+							rows, _ = w.searchKeywordRowsWithTimeout(ctx, selected, locus, wide)
+						}
 						if len(rows) > 0 {
 							for rowIndex := range rows {
 								rows[rowIndex].SearchType = "NCBI Gene locus priority"
@@ -610,6 +694,9 @@ func (w *BlastWizard) searchMainKeywordGroupsWithGeneLocusPriorityProgressSkippi
 				}
 				if len(rows) == 0 {
 					rows, err = w.searchKeywordRowsWithTimeout(ctx, selected, keywords[index], wide)
+				}
+				if err == nil && len(rows) == 0 {
+					rows, err = recoverNCBIEmptyKeywordRows(ctx, w.source, selected, keywords[index])
 				}
 				if err == nil && len(rows) == 0 {
 					err = keywordNoRowsError{Keyword: keywords[index]}
@@ -637,6 +724,89 @@ func (w *BlastWizard) searchMainKeywordGroupsWithGeneLocusPriorityProgressSkippi
 		w.storeKeywordRowsForCurrentSource(selected, keywords[index], result.rows)
 	}
 	return buildKeywordSearchGroups(keywords, nil, results, wide), nil
+}
+
+func (w *BlastWizard) resolveOrdinaryNCBIEmptyResults(ctx context.Context, selected model.SpeciesCandidate, groups []model.KeywordSearchGroup, geneLoci []string, wide bool) ([]model.KeywordSearchGroup, error) {
+	out := cloneKeywordSearchGroups(groups)
+	withLocus := make([]int, 0)
+	withoutLocus := make([]int, 0)
+	for index := range out {
+		if len(out[index].Rows) > 0 {
+			continue
+		}
+		if index < len(geneLoci) && strings.TrimSpace(geneLoci[index]) != "" {
+			withLocus = append(withLocus, index)
+		} else {
+			withoutLocus = append(withoutLocus, index)
+		}
+	}
+	useLocus := false
+	if len(withLocus) > 0 {
+		choice, err := w.confirmMainGeneLocusAfterSearchMiss(len(withLocus))
+		if err != nil {
+			return nil, err
+		}
+		useLocus = choice == mainAutoIdentifyAuto
+	}
+	return tui.RunProgressTaskValueContext(tui.TaskPage{
+		Path:        w.tuiPath("Keyword", "NCBI recovery"),
+		Title:       "Recovering empty NCBI rows",
+		Description: "Trying the selected strict Gene locus choice, then bounded identifier candidates only for rows that still have no result.",
+		Initial:     "Recovering empty NCBI rows...",
+		CancelError: prompt.ErrBackToQueryInput,
+	}, func(taskCtx context.Context, _ func(int, string)) ([]model.KeywordSearchGroup, error) {
+		return w.resolveOrdinaryNCBIEmptyResultsWithChoice(mergeContexts(ctx, taskCtx), selected, out, geneLoci, wide, withLocus, withoutLocus, useLocus)
+	})
+}
+
+func (w *BlastWizard) resolveOrdinaryNCBIEmptyResultsWithChoice(ctx context.Context, selected model.SpeciesCandidate, out []model.KeywordSearchGroup, geneLoci []string, wide bool, withLocus []int, withoutLocus []int, useLocus bool) ([]model.KeywordSearchGroup, error) {
+	for _, index := range withLocus {
+		if useLocus {
+			rows, err := searchExactNCBIGeneLocus(ctx, w.source, selected, geneLoci[index], wide, w)
+			if err != nil {
+				return nil, err
+			}
+			if len(rows) > 0 {
+				for rowIndex := range rows {
+					rows[rowIndex].SearchTerm = out[index].SearchTerm
+					rows[rowIndex].SearchType = "NCBI Gene locus fallback"
+				}
+				out[index].Rows = rows
+				out[index].SearchType = "NCBI Gene locus fallback"
+				continue
+			}
+		}
+		withoutLocus = append(withoutLocus, index)
+	}
+	sort.Ints(withoutLocus)
+	for _, index := range withoutLocus {
+		rows, err := recoverNCBIEmptyKeywordRows(ctx, w.source, selected, out[index].SearchTerm)
+		if err != nil {
+			return nil, err
+		}
+		out[index].Rows = rows
+		out[index].SearchType = keywordRowsSearchType(rows, out[index].SearchTerm, false)
+	}
+	return out, nil
+}
+
+func recoverNCBIEmptyKeywordRows(ctx context.Context, src source.DataSource, selected model.SpeciesCandidate, term string) ([]model.KeywordResultRow, error) {
+	recoverer, ok := src.(interface {
+		RecoverEmptyKeywordRows(context.Context, model.SpeciesCandidate, string) ([]model.KeywordResultRow, error)
+	})
+	if !ok || strings.TrimSpace(term) == "" {
+		return nil, nil
+	}
+	return recoverer.RecoverEmptyKeywordRows(ctx, selected, term)
+}
+
+func searchExactNCBIGeneLocus(ctx context.Context, src source.DataSource, selected model.SpeciesCandidate, locus string, wide bool, w *BlastWizard) ([]model.KeywordResultRow, error) {
+	if searcher, ok := src.(interface {
+		SearchKeywordRowsByGeneLocus(context.Context, model.SpeciesCandidate, string) ([]model.KeywordResultRow, error)
+	}); ok {
+		return searcher.SearchKeywordRowsByGeneLocus(ctx, selected, locus)
+	}
+	return w.searchKeywordRowsWithTimeout(ctx, selected, locus, wide)
 }
 
 func (w *BlastWizard) executeMainKeywordRows(ctx context.Context, selected model.SpeciesCandidate, keywords []string, manualLabels []string, manualGeneLoci []string, wide bool, autoIdentifyLabels bool, autoIdentifyGeneLoci bool, preloadedGroups []model.KeywordSearchGroup) error {
@@ -1148,6 +1318,31 @@ func (w *BlastWizard) confirmMainGeneLocusFallback(count int) (mainAutoIdentifyC
 		return mainAutoIdentifyAuto, nil
 	}
 	return mainAutoIdentifyClose, nil
+}
+
+func (w *BlastWizard) confirmMainGeneLocusAfterSearchMiss(count int) (mainAutoIdentifyChoice, error) {
+	if count <= 0 {
+		return mainAutoIdentifySkip, nil
+	}
+	rowLabel := "row"
+	if count != 1 {
+		rowLabel = "rows"
+	}
+	result, err := tui.RunActionModalPage(tui.ActionModalPage{
+		Path:         w.tuiPath("Main", "Gene locus fallback"),
+		Title:        "Gene locus fallback",
+		Message:      fmt.Sprintf("The complete Search term returned no result for %d %s that also have a Gene locus. Try the Gene locus before identifier recovery?", count, rowLabel),
+		Actions:      []tui.Action{{Value: string(mainAutoIdentifySkip), Label: tui.ButtonNo}},
+		ConfirmText:  "Use Gene locus",
+		ConfirmValue: string(mainAutoIdentifyAuto),
+	})
+	if err != nil {
+		return mainAutoIdentifyNone, err
+	}
+	if mainAutoIdentifyChoice(result.Value) == mainAutoIdentifyAuto {
+		return mainAutoIdentifyAuto, nil
+	}
+	return mainAutoIdentifySkip, nil
 }
 
 func mainKeywordRowsForWorkflow(rows []tui.MainKeywordRow) ([]tui.MainKeywordRow, []int) {

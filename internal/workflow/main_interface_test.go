@@ -104,6 +104,119 @@ func TestNCBIGeneLocusPriorityWithEmptyLocusUsesSearchTerm(t *testing.T) {
 	}
 }
 
+type ncbiRecoveryWorkflowSource struct {
+	keywordMapSource
+	locusRows     map[string][]model.KeywordResultRow
+	recoveredRows map[string][]model.KeywordResultRow
+	locusCalls    []string
+	recoverCalls  []string
+}
+
+func (s *ncbiRecoveryWorkflowSource) SearchKeywordRowsByGeneLocus(_ context.Context, _ model.SpeciesCandidate, locus string) ([]model.KeywordResultRow, error) {
+	s.locusCalls = append(s.locusCalls, locus)
+	return s.locusRows[locus], nil
+}
+
+func (s *ncbiRecoveryWorkflowSource) RecoverEmptyKeywordRows(_ context.Context, _ model.SpeciesCandidate, term string) ([]model.KeywordResultRow, error) {
+	s.recoverCalls = append(s.recoverCalls, term)
+	return s.recoveredRows[term], nil
+}
+
+func TestOrdinaryNCBIEmptyResultOrderWithAcceptedGeneLocus(t *testing.T) {
+	src := &ncbiRecoveryWorkflowSource{
+		keywordMapSource: keywordMapSource{rowsByKeyword: map[string][]model.KeywordResultRow{}},
+		locusRows: map[string][]model.KeywordResultRow{
+			"LOC_A": {{GeneLocus: "LOC_A", ProteinID: "LOCUS_HIT"}},
+		},
+		recoveredRows: map[string][]model.KeywordResultRow{
+			"query-b": {{ProteinID: "RECOVERED_B"}},
+			"query-c": {{ProteinID: "RECOVERED_C"}},
+		},
+	}
+	w := NewBlastWizard(nil)
+	w.source = src
+	groups := []model.KeywordSearchGroup{
+		{SearchTerm: "query-a"},
+		{SearchTerm: "query-b"},
+		{SearchTerm: "query-c"},
+		{SearchTerm: "query-hit", Rows: []model.KeywordResultRow{{ProteinID: "ORIGINAL_HIT"}}},
+	}
+	got, err := w.resolveOrdinaryNCBIEmptyResultsWithChoice(context.Background(), model.SpeciesCandidate{}, groups, []string{"LOC_A", "LOC_MISS", "", "LOC_UNUSED"}, false, []int{0, 1}, []int{2}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Rows[0].ProteinID != "LOCUS_HIT" || got[1].Rows[0].ProteinID != "RECOVERED_B" || got[2].Rows[0].ProteinID != "RECOVERED_C" || got[3].Rows[0].ProteinID != "ORIGINAL_HIT" {
+		t.Fatalf("unexpected state-machine output: %#v", got)
+	}
+	if strings.Join(src.locusCalls, ",") != "LOC_A,LOC_MISS" {
+		t.Fatalf("locus calls = %#v", src.locusCalls)
+	}
+	if strings.Join(src.recoverCalls, ",") != "query-b,query-c" {
+		t.Fatalf("recovery calls = %#v", src.recoverCalls)
+	}
+}
+
+func TestOrdinaryNCBICompleteTermPhasePreservesEmptyRowsWithoutRecovery(t *testing.T) {
+	src := &ncbiRecoveryWorkflowSource{
+		keywordMapSource: keywordMapSource{rowsByKeyword: map[string][]model.KeywordResultRow{
+			"hit": {{ProteinID: "ORIGINAL"}},
+		}},
+		recoveredRows: map[string][]model.KeywordResultRow{"miss": {{ProteinID: "RECOVERED"}}},
+	}
+	w := NewBlastWizard(nil)
+	w.source = src
+	groups, err := w.searchOrdinaryNCBICompleteTermsProgress(context.Background(), model.SpeciesCandidate{}, []string{"hit", "miss"}, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups[0].Rows) != 1 || len(groups[1].Rows) != 0 {
+		t.Fatalf("complete-term groups = %#v", groups)
+	}
+	if len(src.recoverCalls) != 0 {
+		t.Fatalf("complete-term phase invoked recovery early: %#v", src.recoverCalls)
+	}
+}
+
+func TestOrdinaryNCBIEmptyResultOrderWithDeclinedGeneLocus(t *testing.T) {
+	src := &ncbiRecoveryWorkflowSource{
+		keywordMapSource: keywordMapSource{rowsByKeyword: map[string][]model.KeywordResultRow{}},
+		recoveredRows:    map[string][]model.KeywordResultRow{"query-a": {{ProteinID: "RECOVERED_A"}}},
+	}
+	w := NewBlastWizard(nil)
+	w.source = src
+	got, err := w.resolveOrdinaryNCBIEmptyResultsWithChoice(context.Background(), model.SpeciesCandidate{}, []model.KeywordSearchGroup{{SearchTerm: "query-a"}}, []string{"LOC_A"}, false, []int{0}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].Rows[0].ProteinID != "RECOVERED_A" || len(src.locusCalls) != 0 || strings.Join(src.recoverCalls, ",") != "query-a" {
+		t.Fatalf("got=%#v locusCalls=%#v recoverCalls=%#v", got, src.locusCalls, src.recoverCalls)
+	}
+}
+
+func TestNCBIGeneLocusPrioritySearchesTermBeforeRecovery(t *testing.T) {
+	src := &ncbiRecoveryWorkflowSource{
+		keywordMapSource: keywordMapSource{rowsByKeyword: map[string][]model.KeywordResultRow{
+			"query-hit": {{ProteinID: "SEARCH_HIT"}},
+		}},
+		locusRows: map[string][]model.KeywordResultRow{},
+		recoveredRows: map[string][]model.KeywordResultRow{
+			"query-miss": {{ProteinID: "RECOVERED"}},
+		},
+	}
+	w := NewBlastWizard(nil)
+	w.source = src
+	groups, err := w.searchMainKeywordGroupsWithGeneLocusPriorityProgress(context.Background(), model.SpeciesCandidate{}, []string{"query-hit", "query-miss"}, []string{"LOC_1", "LOC_2"}, false, tui.GeneLocusPriorityNCBI, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if groups[0].Rows[0].ProteinID != "SEARCH_HIT" || groups[1].Rows[0].ProteinID != "RECOVERED" {
+		t.Fatalf("priority outputs = %#v", groups)
+	}
+	if strings.Join(src.recoverCalls, ",") != "query-miss" {
+		t.Fatalf("recovery must run only after both locus and Search term miss: %#v", src.recoverCalls)
+	}
+}
+
 func TestCYPRowSearchUsesSpeciesLabelNotCompositeSelectorKey(t *testing.T) {
 	w := NewBlastWizard(nil)
 	src := keywordMapSource{name: "cyp", rowsByKeyword: map[string][]model.KeywordResultRow{"CYP84A6": {{LabelName: "CYP84A6"}}}}

@@ -179,6 +179,28 @@ ORIGIN
 	}
 }
 
+func TestEmptyESearchIDsAreNotCached(t *testing.T) {
+	calls := 0
+	client := NewClient(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(req.URL.Path, "/esearch.fcgi") && req.URL.Query().Get("db") == "protein" {
+			calls++
+			return stringResponse(http.StatusOK, `{"esearchresult":{"count":"0","idlist":[]}}`), nil
+		}
+		t.Fatalf("unexpected request: %s", req.URL.String())
+		return stringResponse(http.StatusInternalServerError, ""), nil
+	})})
+	const term = "unit-empty-esearch-cache-20261130"
+	for range 2 {
+		ids, err := client.searchProteinIDs(context.Background(), term, 7)
+		if err != nil || len(ids) != 0 {
+			t.Fatalf("ids=%#v err=%v", ids, err)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("empty ESearch request calls = %d, want 2 real requests", calls)
+	}
+}
+
 func TestSearchProteinRowsFallsBackToNuccoreProteinIDFetch(t *testing.T) {
 	const term = "unit-nuccore-fallback-proteinid-20260601"
 	client := NewClient(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {

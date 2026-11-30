@@ -199,6 +199,7 @@ func (c *Client) SearchProteinRows(ctx context.Context, species model.SpeciesCan
 	if err != nil && !errors.Is(err, errNoUsableProteinRows) {
 		return nil, err
 	}
+	rows = verifiedNCBIOriginalRows(rows, term)
 	if len(rows) > 0 {
 		return rows, nil
 	}
@@ -206,10 +207,15 @@ func (c *Client) SearchProteinRows(ctx context.Context, species model.SpeciesCan
 	if err != nil {
 		return nil, err
 	}
+	rows = verifiedNCBIOriginalRows(rows, term)
 	if len(rows) > 0 {
 		return rows, nil
 	}
-	return c.searchProteinRowsFromGeneDB(ctx, term, limit)
+	rows, err = c.searchProteinRowsFromGeneDB(ctx, term, limit)
+	if err != nil {
+		return nil, err
+	}
+	return verifiedNCBIOriginalRows(rows, term), nil
 }
 
 func (c *Client) searchProteinRowsFromProteinDB(ctx context.Context, term string, limit int) ([]model.KeywordResultRow, error) {
@@ -601,6 +607,7 @@ func (c *Client) searchGenericKeywordRows(ctx context.Context, species model.Spe
 	if err != nil {
 		return nil, err
 	}
+	rows = verifiedNCBIOriginalRows(rows, keyword)
 	if len(rows) > 0 {
 		return rows, nil
 	}
@@ -609,6 +616,7 @@ func (c *Client) searchGenericKeywordRows(ctx context.Context, species model.Spe
 		if err != nil {
 			return nil, err
 		}
+		rows = verifiedNCBIOriginalRows(rows, keyword)
 		if len(rows) > 0 {
 			return rows, nil
 		}
@@ -2502,7 +2510,7 @@ func (c *Client) WaitForBlastResults(ctx context.Context, jobID string, pollInte
 
 func (c *Client) searchProteinIDs(ctx context.Context, term string, limit int) ([]string, error) {
 	key := strings.Join([]string{"esearch", term, strconv.Itoa(limit)}, "|")
-	if cached, ok := readCachedJSON[[]string]("search-ids", key); ok {
+	if cached, ok := readCachedJSON[[]string]("search-ids", key); ok && len(cached) > 0 {
 		return cached, nil
 	}
 	values := url.Values{}
@@ -2515,13 +2523,15 @@ func (c *Client) searchProteinIDs(ctx context.Context, term string, limit int) (
 		return nil, err
 	}
 	ids := uniqueNonEmpty(payload.SearchResult.IDs)
-	writeCachedJSON("search-ids", key, ids)
+	if len(ids) > 0 {
+		writeCachedJSON("search-ids", key, ids)
+	}
 	return ids, nil
 }
 
 func (c *Client) searchNucleotideIDs(ctx context.Context, term string, limit int) ([]string, error) {
 	key := strings.Join([]string{"esearch-nuccore", term, strconv.Itoa(limit)}, "|")
-	if cached, ok := readCachedJSON[[]string]("search-ids", key); ok {
+	if cached, ok := readCachedJSON[[]string]("search-ids", key); ok && len(cached) > 0 {
 		return cached, nil
 	}
 	values := url.Values{}
@@ -2534,7 +2544,9 @@ func (c *Client) searchNucleotideIDs(ctx context.Context, term string, limit int
 		return nil, err
 	}
 	ids := uniqueNonEmpty(payload.SearchResult.IDs)
-	writeCachedJSON("search-ids", key, ids)
+	if len(ids) > 0 {
+		writeCachedJSON("search-ids", key, ids)
+	}
 	return ids, nil
 }
 

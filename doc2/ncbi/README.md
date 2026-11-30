@@ -18,6 +18,23 @@ The current codebase already has a non-trivial NCBI contract:
 - `internal/workflow` handles NCBI replacement accessions, NCBI Gene-locus auto-identification, snapshot source metadata, and cached sequence reuse
 - `internal/tui/main_interface.go` now models NCBI as a database with a curated table-suitable search-type subset exposed to users
 
+Ordinary per-row NCBI search also has a bounded empty-result recovery path. The
+complete submitted Search term always runs first through the normal selected
+search type and its existing retry/fallback chain. If that row still has zero
+results and carries a Gene locus, PHgo first asks whether to try the strict Gene
+locus lookup. Declining that lookup, or getting no locus result, permits query
+recovery; a row without Gene locus proceeds directly to recovery after the
+Search term miss. In explicit Gene-locus-priority mode the order is strict Gene
+locus, complete Search term, then query recovery.
+
+Recovery interprets standard FASTA/NCBI pipe wrappers, removes a trailing
+display label or accession version, and finally shortens from the right one
+Unicode character at a time while retaining at least five characters. The first
+verified non-empty level wins. Returned rows must contain the successful
+candidate in identifier or record metadata, and the original term, matched term,
+and recovery method are preserved as `ncbi_*` provenance. Gene-locus lookup
+itself remains exact and never right-truncates.
+
 That means future work must extend an existing architecture instead of replacing it with a generic "NCBI search" abstraction.
 
 ## Current search-entry rule

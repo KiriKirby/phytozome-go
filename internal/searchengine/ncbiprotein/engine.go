@@ -18,7 +18,7 @@ const (
 	SearchTypeProteinKeyword     = "NCBI protein keyword"
 	SearchTypeNucleotideFallback = "NCBI nucleotide fallback"
 
-	cacheSchemaVersion = "ncbiprotein-v5"
+	cacheSchemaVersion = "ncbiprotein-v6"
 )
 
 var transientSearchRetryDelay = 10 * time.Second
