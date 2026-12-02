@@ -4,14 +4,105 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/KiriKirby/phytozome-go/internal/model"
 	"github.com/KiriKirby/phytozome-go/internal/searchengine/ncbiprotein"
 )
+
+func TestFetchTextCachedSplitsOversizedEFetchResponse(t *testing.T) {
+	requests := 0
+	client := NewClient(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requests++
+		ids := strings.Split(req.URL.Query().Get("id"), ",")
+		var body strings.Builder
+		for _, id := range ids {
+			body.WriteString("REC-")
+			body.WriteString(id)
+			body.WriteByte('\n')
+		}
+		return stringResponse(http.StatusOK, body.String()), nil
+	})})
+	client.textResponseLimit = 22
+
+	group := "test-split-oversized-efetch-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	got, err := client.fetchTextCached(context.Background(), group, []string{"A001", "B002", "C003", "D004"}, url.Values{"db": {"protein"}})
+	if err != nil {
+		t.Fatalf("fetchTextCached returned error: %v", err)
+	}
+	for _, want := range []string{"REC-A001", "REC-B002", "REC-C003", "REC-D004"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("combined response missing %q: %q", want, got)
+		}
+	}
+	if requests != 3 {
+		t.Fatalf("request count = %d, want initial request plus two halves", requests)
+	}
+}
+
+func TestFetchTextCachedSkipsSingleOversizedRecordAndKeepsBatch(t *testing.T) {
+	client := NewClient(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		ids := strings.Split(req.URL.Query().Get("id"), ",")
+		var body strings.Builder
+		for _, id := range ids {
+			if id == "BIG" {
+				body.WriteString(strings.Repeat("X", 64))
+				continue
+			}
+			body.WriteString("REC-")
+			body.WriteString(id)
+			body.WriteByte('\n')
+		}
+		return stringResponse(http.StatusOK, body.String()), nil
+	})})
+	client.textResponseLimit = 20
+
+	group := "test-skip-single-oversized-efetch-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	got, err := client.fetchTextCached(context.Background(), group, []string{"BIG", "A001", "B002"}, url.Values{"db": {"nuccore"}})
+	if err != nil {
+		t.Fatalf("fetchTextCached returned error: %v", err)
+	}
+	if strings.Contains(got, strings.Repeat("X", 20)) {
+		t.Fatalf("oversized record leaked into combined response: %q", got)
+	}
+	for _, want := range []string{"REC-A001", "REC-B002"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("combined response missing %q: %q", want, got)
+		}
+	}
+}
+
+func TestFetchTextCachedProactivelyBoundsEFetchIDBatches(t *testing.T) {
+	maxSeen := 0
+	requests := 0
+	client := NewClient(&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requests++
+		count := len(strings.Split(req.URL.Query().Get("id"), ","))
+		if count > maxSeen {
+			maxSeen = count
+		}
+		return stringResponse(http.StatusOK, "OK\n"), nil
+	})})
+	ids := make([]string, maxNCBIEFetchIDs*2+1)
+	for i := range ids {
+		ids[i] = strconv.Itoa(i + 1)
+	}
+	group := "test-bounded-efetch-batches-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	if _, err := client.fetchTextCached(context.Background(), group, ids, url.Values{"db": {"protein"}}); err != nil {
+		t.Fatalf("fetchTextCached returned error: %v", err)
+	}
+	if maxSeen > maxNCBIEFetchIDs {
+		t.Fatalf("largest request had %d ids, limit is %d", maxSeen, maxNCBIEFetchIDs)
+	}
+	if requests != 3 {
+		t.Fatalf("request count = %d, want 3 bounded chunks", requests)
+	}
+}
 
 func TestParseGenPeptRecordExtractsGeneID(t *testing.T) {
 	gb := `LOCUS       XP_015650724             564 aa            linear   PLN 07-AUG-2018
@@ -979,5 +1070,17 @@ func TestLiveProteinSearchFetchesFASTAAndGeneLocus(t *testing.T) {
 	}
 	if sequence.Sequence == "" || sequence.OriginalHeader == "" {
 		t.Fatalf("incomplete sequence payload: %#v", sequence)
+	}
+}
+
+func TestLiveBroadNuccoreFallbackDoesNotFailOnOversizedEFetch(t *testing.T) {
+	if os.Getenv("PHYTOZOME_NCBI_LIVE") == "" {
+		t.Skip("set PHYTOZOME_NCBI_LIVE=1 to run live NCBI E-utilities nuccore fallback")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	client := NewClient(nil)
+	if _, err := client.searchProteinRowsFromNucleotideDB(ctx, "Poptr_0003s17980.1", 20); err != nil {
+		t.Fatalf("broad nuccore fallback returned error: %v", err)
 	}
 }

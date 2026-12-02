@@ -27,19 +27,21 @@ const (
 	eutilsBaseURL       = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 	defaultRetMax       = 20
 	maxNCBITextResponse = 32 << 20
+	maxNCBIEFetchIDs    = 8
 	defaultNCBIAPIKey   = "D22CF9B263C7CB8BFE07A1F7927E62588308"
 	proteinRecordSchema = "ncbiprotein-record-v4"
 	genericRecordSchema = "ncbi-generic-record-v1"
 )
 
 var (
-	ncbiThrottleMu         sync.Mutex
-	ncbiLastRequest        time.Time
-	errNoUsableProteinRows = errors.New("NCBI protein search returned no usable protein FASTA")
-	geneIDPattern          = regexp.MustCompile(`(?i)/db_xref="GeneID:(\d+)"`)
-	qualifierPattern       = regexp.MustCompile(`^\s*/([A-Za-z_]+)="?(.*?)"?$`)
-	locusLikePattern       = regexp.MustCompile(`(?i)^(?:LOC_)?(?:AT\dG\d+|[A-Z][A-Za-z0-9_.-]*[Gg]\d+[A-Za-z0-9_.-]*)$`)
-	locNumberPattern       = regexp.MustCompile(`(?i)^LOC\d+$`)
+	ncbiThrottleMu          sync.Mutex
+	ncbiLastRequest         time.Time
+	errNoUsableProteinRows  = errors.New("NCBI protein search returned no usable protein FASTA")
+	errNCBIResponseTooLarge = errors.New("NCBI response exceeds the configured safety limit")
+	geneIDPattern           = regexp.MustCompile(`(?i)/db_xref="GeneID:(\d+)"`)
+	qualifierPattern        = regexp.MustCompile(`^\s*/([A-Za-z_]+)="?(.*?)"?$`)
+	locusLikePattern        = regexp.MustCompile(`(?i)^(?:LOC_)?(?:AT\dG\d+|[A-Z][A-Za-z0-9_.-]*[Gg]\d+[A-Za-z0-9_.-]*)$`)
+	locNumberPattern        = regexp.MustCompile(`(?i)^LOC\d+$`)
 )
 
 type Client struct {
@@ -52,6 +54,9 @@ type Client struct {
 	sequenceCache map[string]model.ProteinSequenceData
 	keywordEngine *ncbiprotein.Engine
 	sf            singleflight.Group
+	// textResponseLimit is overridden only by focused transport tests.  Keeping
+	// the production limit per client avoids a mutable package-global limit.
+	textResponseLimit int64
 }
 
 type proteinRecord struct {
@@ -151,10 +156,11 @@ func NewClient(httpClient *http.Client) *Client {
 		httpClient = netconfig.DefaultHTTPClient()
 	}
 	client := &Client{
-		baseHTTP:      httpClient,
-		apiKey:        ncbiAPIKey(),
-		proteinByID:   make(map[string]proteinRecord),
-		sequenceCache: make(map[string]model.ProteinSequenceData),
+		baseHTTP:          httpClient,
+		apiKey:            ncbiAPIKey(),
+		proteinByID:       make(map[string]proteinRecord),
+		sequenceCache:     make(map[string]model.ProteinSequenceData),
+		textResponseLimit: maxNCBITextResponse,
 	}
 	client.keywordEngine = ncbiprotein.New(client)
 	return client
@@ -2802,18 +2808,84 @@ func (c *Client) fetchGeneSummaries(ctx context.Context, ids []string) (map[stri
 }
 
 func (c *Client) fetchTextCached(ctx context.Context, group string, ids []string, values url.Values) (string, error) {
+	ids = uniqueNonEmpty(ids)
+	if len(ids) == 0 {
+		return "", nil
+	}
 	key := strings.Join(append([]string{group}, ids...), "|")
 	if cached, ok := readCachedText(group, key); ok && strings.TrimSpace(cached) != "" {
 		return cached, nil
 	}
+	if len(ids) > maxNCBIEFetchIDs {
+		body, err := c.fetchTextCachedChunks(ctx, group, ids, values)
+		if err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(body) != "" {
+			writeCachedText(group, key, body)
+		}
+		return body, nil
+	}
 	values = cloneValues(values)
 	values.Set("id", strings.Join(ids, ","))
 	body, err := c.getText(ctx, "efetch.fcgi", values)
-	if err != nil {
+	if errors.Is(err, errNCBIResponseTooLarge) && len(ids) > 1 {
+		// EFetch has no useful server-side size negotiation.  Split only after
+		// the complete request proves too large, preserving the fast path for
+		// ordinary requests while making large result batches recoverable.
+		mid := len(ids) / 2
+		left, err := c.fetchTextCached(ctx, group, ids[:mid], values)
+		if err != nil {
+			return "", err
+		}
+		right, err := c.fetchTextCached(ctx, group, ids[mid:], values)
+		if err != nil {
+			return "", err
+		}
+		body = joinNCBITextResponses(left, right)
+	} else if errors.Is(err, errNCBIResponseTooLarge) {
+		// A single exceptionally large record (for example a chromosome-sized
+		// nuccore flat file) cannot be made safe by further ID splitting.  Treat
+		// it as unavailable so the remaining IDs and fallback chain can proceed.
+		return "", nil
+	} else if err != nil {
 		return "", err
 	}
-	writeCachedText(group, key, body)
+	if strings.TrimSpace(body) != "" {
+		writeCachedText(group, key, body)
+	}
 	return body, nil
+}
+
+func (c *Client) fetchTextCachedChunks(ctx context.Context, group string, ids []string, values url.Values) (string, error) {
+	var body strings.Builder
+	for start := 0; start < len(ids); start += maxNCBIEFetchIDs {
+		end := start + maxNCBIEFetchIDs
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk, err := c.fetchTextCached(ctx, group, ids[start:end], values)
+		if err != nil {
+			return "", err
+		}
+		joined := joinNCBITextResponses(body.String(), chunk)
+		body.Reset()
+		body.WriteString(joined)
+	}
+	return body.String(), nil
+}
+
+func joinNCBITextResponses(left string, right string) string {
+	if left == "" {
+		return right
+	}
+	if right == "" {
+		return left
+	}
+	if strings.HasSuffix(left, "\n") || strings.HasPrefix(right, "\n") {
+		return left + right
+	}
+	return left + "\n" + right
 }
 
 func (c *Client) getJSON(ctx context.Context, endpoint string, values url.Values, target any) error {
@@ -2865,7 +2937,11 @@ func (c *Client) getText(ctx context.Context, endpoint string, values url.Values
 			}
 			continue
 		}
-		data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxNCBITextResponse+1))
+		responseLimit := c.textResponseLimit
+		if responseLimit <= 0 {
+			responseLimit = maxNCBITextResponse
+		}
+		data, readErr := io.ReadAll(io.LimitReader(resp.Body, responseLimit+1))
 		closeErr := resp.Body.Close()
 		if readErr != nil {
 			lastErr = readErr
@@ -2875,8 +2951,8 @@ func (c *Client) getText(ctx context.Context, endpoint string, values url.Values
 			lastErr = closeErr
 			continue
 		}
-		if len(data) > maxNCBITextResponse {
-			return "", fmt.Errorf("NCBI %s response exceeds %d bytes", endpoint, maxNCBITextResponse)
+		if int64(len(data)) > responseLimit {
+			return "", fmt.Errorf("%w: NCBI %s response exceeds %d bytes", errNCBIResponseTooLarge, endpoint, responseLimit)
 		}
 		body := string(data)
 		if resp.StatusCode == http.StatusOK {

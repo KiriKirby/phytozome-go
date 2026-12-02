@@ -35,6 +35,13 @@ candidate in identifier or record metadata, and the original term, matched term,
 and recovery method are preserved as `ncbi_*` provenance. Gene-locus lookup
 itself remains exact and never right-truncates.
 
+NCBI EFetch responses retain a 32 MiB per-response memory ceiling. Protein,
+nuccore, and generic enrichment fetches use bounded UID batches; a batch that
+still exceeds the ceiling is divided recursively while preserving UID order.
+If one individual flat-file record alone is larger than the ceiling, that
+record is treated as unavailable and the remaining records and normal
+fallback/recovery chain continue instead of failing the whole workflow.
+
 That means future work must extend an existing architecture instead of replacing it with a generic "NCBI search" abstraction.
 
 ## Current search-entry rule
