@@ -241,7 +241,7 @@ func (w *BlastWizard) runMainKeywordAction(ctx context.Context, state tui.MainIn
 	if len(rows) == 0 {
 		return w.showInfo("Keyword input", "Keyword input was empty. Please enter at least one search term.", prompt.ErrBackToQueryInput)
 	}
-	if !strings.EqualFold(src.Name(), "cyp") {
+	if mainInterfaceSourceUsesPerRowSpecies(src, ModeKeyword) && !strings.EqualFold(src.Name(), "cyp") {
 		resolvedRows, speciesByRow, resolveErr := w.resolveMainKeywordRowSpecies(ctx, src, state.Keyword, rows)
 		if resolveErr != nil {
 			return resolveErr
@@ -419,6 +419,22 @@ func (w *BlastWizard) runMainKeywordAction(ctx context.Context, state tui.MainIn
 		}
 	}
 	return w.executeMainKeywordRows(ctx, selected, keywords, manualLabels, manualGeneLoci, wide, false, false, preloadedGroups)
+}
+
+// mainInterfaceSourceUsesPerRowSpecies is deliberately narrower than "not
+// CYP": NCBI searches are cross-species and must never enter the shared
+// row-species resolver.  Phytozome, Lemna, TAIR, and CYP are the only main
+// workflow sources that use the Custom/Set all/Set remaining mechanism.
+func mainInterfaceSourceUsesPerRowSpecies(src source.DataSource, mode QueryMode) bool {
+	if src == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(src.Name())) {
+	case "phytozome", "lemna", "tair", "cyp":
+		return mode == ModeKeyword || mode == ModeBlast
+	default:
+		return false
+	}
 }
 
 func (w *BlastWizard) resolveMainKeywordRowSpecies(ctx context.Context, src source.DataSource, state tui.MainKeywordState, rows []tui.MainKeywordRow) ([]tui.MainKeywordRow, map[int]model.SpeciesCandidate, error) {

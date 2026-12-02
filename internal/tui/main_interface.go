@@ -1079,19 +1079,14 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 					state.Blast.SpeciesLabel = option.Label
 				}
 			} else {
-				if state.Keyword.DatabaseID == "cyp" {
-					if state.Keyword.SpeciesMode == "custom" && state.Keyword.Grid.ActiveRow >= 0 && state.Keyword.Grid.ActiveRow < len(state.Keyword.Rows) {
-						state.Keyword.Rows[state.Keyword.Grid.ActiveRow].SpeciesKey = option.Key
-						state.Keyword.Rows[state.Keyword.Grid.ActiveRow].SpeciesLabel = option.Label
-					} else {
-						state.Keyword.FallbackSpeciesKey = option.Key
-						state.Keyword.FallbackSpeciesLabel = option.Label
-					}
-					if state.Keyword.SpeciesMode == "all" {
-						state.Keyword.SpeciesKey = option.Key
-						state.Keyword.SpeciesLabel = option.Label
-					}
+				if state.Keyword.SpeciesMode == "custom" && request.Row >= 0 && request.Row < len(state.Keyword.Rows) {
+					state.Keyword.Rows[request.Row].SpeciesKey = option.Key
+					state.Keyword.Rows[request.Row].SpeciesLabel = option.Label
 				} else {
+					state.Keyword.FallbackSpeciesKey = option.Key
+					state.Keyword.FallbackSpeciesLabel = option.Label
+				}
+				if state.Keyword.SpeciesMode == "all" {
 					state.Keyword.SpeciesKey = option.Key
 					state.Keyword.SpeciesLabel = option.Label
 				}
@@ -1444,7 +1439,7 @@ func buildMainKeywordTab(app *tview.Application, state *MainInterfaceState, requ
 	status := hintView("")
 	grid := newKeywordGridEditor(&state.Keyword.Rows, &state.Keyword.Grid, status, searchType, state.Keyword.SpeciesMode)
 	grid.onSpecialCell = func(row int, column string) {
-		if column == "species" && state.Keyword.DatabaseID == "cyp" {
+		if column == "species" {
 			state.Keyword.Grid.ActiveRow = row
 			if requestSpecies != nil {
 				requestSpecies("keyword")

@@ -47,6 +47,26 @@ func TestMainInterfaceSpeciesKeyAndShortLabel(t *testing.T) {
 	}
 }
 
+func TestMainInterfacePerRowSpeciesSourcesExcludeNCBI(t *testing.T) {
+	cases := []struct {
+		name string
+		want bool
+	}{
+		{name: "phytozome", want: true},
+		{name: "lemna", want: true},
+		{name: "tair", want: true},
+		{name: "cyp", want: true},
+		{name: "ncbi", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := mainInterfaceSourceUsesPerRowSpecies(keywordMapSource{name: tc.name}, ModeKeyword); got != tc.want {
+				t.Fatalf("mainInterfaceSourceUsesPerRowSpecies(%q) = %v, want %v", tc.name, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestNCBIGeneLocusPrioritySearchesLocusThenSearchTerm(t *testing.T) {
 	w := NewBlastWizard(nil)
 	w.source = keywordMapSource{rowsByKeyword: map[string][]model.KeywordResultRow{

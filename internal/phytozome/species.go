@@ -109,8 +109,16 @@ func (c *Client) FetchSpeciesCandidates(ctx context.Context) ([]model.SpeciesCan
 					return err
 				default:
 					releaseDates, err := c.fetchReleaseDates(parallelCtx)
+					// Release dates are presentation-only metadata.  The project
+					// overview endpoint currently responds with the HTML application
+					// shell, not its former JSON payload; never let that optional
+					// request prevent the target-record source from opening species
+					// selection.
+					if err != nil {
+						releaseDates = map[string]string{}
+					}
 					results[index].releaseDates = releaseDates
-					return err
+					return nil
 				}
 			}); err != nil {
 				return nil, err
@@ -157,6 +165,12 @@ func (c *Client) fetchReleaseDates(ctx context.Context) (map[string]string, erro
 
 	var sections []projectSection
 	if err := json.Unmarshal(body, &sections); err != nil {
+		// The server may return the public HTML page for this legacy API
+		// route.  It is still useful when it contains the old overview table,
+		// but it is never a reason to fail species discovery.
+		if strings.HasPrefix(strings.TrimSpace(string(body)), "<") {
+			return parseReleaseDates(string(body)), nil
+		}
 		return nil, fmt.Errorf("decode project overview: %w", err)
 	}
 

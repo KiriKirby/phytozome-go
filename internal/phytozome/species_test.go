@@ -8,9 +8,38 @@
 package phytozome
 
 import (
+	"context"
+	"io"
+	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 )
+
+type speciesRoundTripper func(*http.Request) (*http.Response, error)
+
+func (fn speciesRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	return fn(request)
+}
+
+func TestFetchReleaseDatesAcceptsLegacyHTMLFallback(t *testing.T) {
+	client := NewClient(&http.Client{Transport: speciesRoundTripper(func(request *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`<html><table><tr><td><a href="/info/Athaliana_TAIR10">Arabidopsis</a></td><td>thale cress</td><td>Jan 1, 2026</td></tr></table></html>`)),
+		}, nil
+	})})
+
+	dates, err := client.fetchReleaseDates(context.Background())
+	if err != nil {
+		t.Fatalf("fetchReleaseDates returned error for HTML fallback: %v", err)
+	}
+	if got := dates["Athaliana_TAIR10"]; got != "Jan 1, 2026" {
+		t.Fatalf("release date = %q, want HTML table date", got)
+	}
+}
 
 func TestParseSpeciesCandidates(t *testing.T) {
 	html := `
