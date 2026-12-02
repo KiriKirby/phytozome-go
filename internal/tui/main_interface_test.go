@@ -224,12 +224,13 @@ func TestMainKeywordValidationRequiresSpeciesAndTerm(t *testing.T) {
 	issues := MainKeywordValidationIssues(MainKeywordState{
 		DatabaseID:   "phytozome",
 		SearchTypeID: "keyword",
+		SpeciesMode:  "custom",
 		Rows:         []MainKeywordRow{{SymbolName: "PAL"}},
 	})
 	if len(issues) == 0 {
 		t.Fatal("expected validation issues")
 	}
-	if !containsString(issues, "Set species.") || !containsString(issues, "Row 1 is missing search term.") {
+	if !containsString(issues, "Row 1 has no species and no earlier row species to inherit.") || !containsString(issues, "Row 1 is missing search term.") {
 		t.Fatalf("missing expected issues: %#v", issues)
 	}
 }
@@ -238,7 +239,7 @@ func TestMainKeywordGridColumnsFollowCapability(t *testing.T) {
 	rows := []MainKeywordRow{{}}
 	state := GridEditorState{}
 	nonNCBI := newKeywordGridEditor(&rows, &state, nil, mainKeywordSearchType("phytozome"))
-	if got := columnIDs(nonNCBI.columns); strings.Join(got, ",") != "term,symbol" {
+	if got := columnIDs(nonNCBI.columns); strings.Join(got, ",") != "term,symbol,species" {
 		t.Fatalf("unexpected Phytozome keyword columns: %#v", got)
 	}
 	ncbi := newKeywordGridEditor(&rows, &state, nil, mainKeywordSearchType("ncbi"))
@@ -251,7 +252,7 @@ func TestMainBlastGridHidesGeneLocusForCurrentCapabilities(t *testing.T) {
 	rows := []MainBlastRow{{}}
 	state := GridEditorState{}
 	grid := newBlastGridEditor(&rows, &state, nil, mainBlastCapability("phytozome"))
-	if got := columnIDs(grid.columns); strings.Join(got, ",") != "fasta,symbol" {
+	if got := columnIDs(grid.columns); strings.Join(got, ",") != "fasta,symbol,species" {
 		t.Fatalf("unexpected BLAST columns: %#v", got)
 	}
 }
@@ -891,6 +892,38 @@ func TestCYPKeywordSpeciesColumnModesAndValidation(t *testing.T) {
 	issues = MainKeywordValidationIssues(MainKeywordState{DatabaseID: "cyp", SearchTypeID: "cyp", SpeciesMode: "custom", Rows: []MainKeywordRow{{SearchTerm: "CYP73", SpeciesLabel: "Arabidopsis"}, {SearchTerm: "CYP84"}}})
 	if len(issues) != 0 {
 		t.Fatalf("later blank species should inherit: %v", issues)
+	}
+}
+
+func TestCYPSpeciesCategoryPrefixFiltering(t *testing.T) {
+	options := []MainSpeciesOption{
+		{Key: "a", Label: "Homo sapiens", SearchText: "Homo sapiens animals"},
+		{Key: "p", Label: "Arabidopsis thaliana", SearchText: "Arabidopsis thaliana plants"},
+		{Key: "r", Label: "Trypanosoma cruzi", SearchText: "Trypanosoma cruzi protists"},
+	}
+	for query, want := range map[string]string{"a:": "Homo sapiens", "p: arab": "Arabidopsis thaliana", "R: tryp": "Trypanosoma cruzi"} {
+		got := filterMainSpeciesOptionsForDatabase(query, options, "cyp")
+		if len(got) != 1 || got[0].Label != want {
+			t.Fatalf("filter %q = %#v, want %q", query, got, want)
+		}
+	}
+	if got := filterMainSpeciesOptionsForDatabase("p: arab", options, "phytozome"); len(got) != 0 {
+		t.Fatalf("CYP category syntax leaked into Phytozome filtering: %#v", got)
+	}
+}
+
+func TestSharedPerRowSpeciesColumns(t *testing.T) {
+	for _, database := range []string{"phytozome", "tair", "lemna"} {
+		keywordRows := []MainKeywordRow{{SearchTerm: "PAL"}}
+		keyword := newKeywordGridEditor(&keywordRows, &GridEditorState{}, nil, mainKeywordSearchType(database), "custom")
+		if !containsString(columnIDs(keyword.columns), "species") {
+			t.Fatalf("%s keyword missing Species column", database)
+		}
+		blastRows := []MainBlastRow{{FASTA: "AAAA"}}
+		blast := newBlastGridEditor(&blastRows, &GridEditorState{}, nil, mainBlastCapability(database), "custom")
+		if !containsString(columnIDs(blast.columns), "species") {
+			t.Fatalf("%s BLAST missing Species column", database)
+		}
 	}
 }
 

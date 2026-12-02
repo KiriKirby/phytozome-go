@@ -164,7 +164,7 @@ func (w *BlastWizard) mainInterfaceSpeciesOptionsLoader(parent context.Context) 
 				Key:         mainInterfaceSpeciesKey(candidate),
 				Label:       mainInterfaceSpeciesShortLabel(candidate),
 				Description: mainInterfaceSpeciesDescription(candidate),
-				SearchText:  mainInterfaceSpeciesSearchText(candidate),
+				SearchText:  strings.TrimSpace(mainInterfaceSpeciesSearchText(candidate) + " " + candidate.GroupKey),
 				Disabled:    candidate.Disabled,
 			})
 		}
@@ -227,19 +227,27 @@ func (w *BlastWizard) runMainKeywordAction(ctx context.Context, state tui.MainIn
 	w.pendingMode = ModeKeyword
 	w.prompt.SetDatabaseContext(databaseDisplayName(src.Name()))
 	w.setBlastProgramContext("")
-	selected, err := w.mainInterfaceSelectedSpecies(ctx, src, ModeKeyword, state.Keyword.SpeciesKey, state.Keyword.SpeciesLabel, state.Keyword.SearchTypeID)
-	if err != nil {
-		if strings.EqualFold(state.Keyword.DatabaseID, "cyp") {
+	selected := model.SpeciesCandidate{}
+	if strings.EqualFold(src.Name(), "cyp") {
+		selected, err = w.mainInterfaceSelectedSpecies(ctx, src, ModeKeyword, state.Keyword.SpeciesKey, state.Keyword.SpeciesLabel, state.Keyword.SearchTypeID)
+		if err != nil {
 			state.Keyword.DatabaseID = "phytozome"
 			state.Keyword.SearchTypeID = "keyword"
 			state.Keyword.SpeciesKey, state.Keyword.SpeciesLabel = "", ""
 			return mainInterfaceStateUpdate{state: state}
 		}
-		return err
 	}
 	rows, rowIndexes := mainKeywordRowsForWorkflow(state.Keyword.Rows)
 	if len(rows) == 0 {
 		return w.showInfo("Keyword input", "Keyword input was empty. Please enter at least one search term.", prompt.ErrBackToQueryInput)
+	}
+	if !strings.EqualFold(src.Name(), "cyp") {
+		resolvedRows, speciesByRow, resolveErr := w.resolveMainKeywordRowSpecies(ctx, src, state.Keyword, rows)
+		if resolveErr != nil {
+			return resolveErr
+		}
+		rows = resolvedRows
+		return w.runMainKeywordRowsBySpecies(ctx, rows, speciesByRow, wide)
 	}
 	keywords := make([]string, 0, len(rows))
 	manualLabels := make([]string, 0, len(rows))
@@ -411,6 +419,89 @@ func (w *BlastWizard) runMainKeywordAction(ctx context.Context, state tui.MainIn
 		}
 	}
 	return w.executeMainKeywordRows(ctx, selected, keywords, manualLabels, manualGeneLoci, wide, false, false, preloadedGroups)
+}
+
+func (w *BlastWizard) resolveMainKeywordRowSpecies(ctx context.Context, src source.DataSource, state tui.MainKeywordState, rows []tui.MainKeywordRow) ([]tui.MainKeywordRow, map[int]model.SpeciesCandidate, error) {
+	candidates, err := w.speciesCandidatesForSource(ctx, src, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	byRow := make(map[int]model.SpeciesCandidate, len(rows))
+	lastKey, lastLabel := state.FallbackSpeciesKey, state.FallbackSpeciesLabel
+	for i := range rows {
+		if state.SpeciesMode != "custom" || strings.TrimSpace(rows[i].SpeciesLabel) == "" {
+			rows[i].SpeciesKey, rows[i].SpeciesLabel = lastKey, lastLabel
+		}
+		if strings.TrimSpace(rows[i].SpeciesKey) == "" && strings.TrimSpace(rows[i].SpeciesLabel) != "" {
+			rows[i].SpeciesKey = rows[i].SpeciesLabel
+		}
+		if strings.TrimSpace(rows[i].SpeciesKey) == "" && strings.TrimSpace(rows[i].SpeciesLabel) == "" {
+			return nil, nil, fmt.Errorf("row %d has no species", i+1)
+		}
+		selected := model.SpeciesCandidate{JBrowseName: rows[i].SpeciesKey, GenomeLabel: rows[i].SpeciesLabel}
+		for _, candidate := range candidates {
+			if mainInterfaceSpeciesKey(candidate) == rows[i].SpeciesKey || strings.EqualFold(candidate.DisplayLabel(), rows[i].SpeciesLabel) || strings.EqualFold(mainInterfaceSpeciesShortLabel(candidate), rows[i].SpeciesLabel) {
+				selected = candidate
+				break
+			}
+		}
+		byRow[i] = selected
+		lastKey, lastLabel = rows[i].SpeciesKey, rows[i].SpeciesLabel
+	}
+	return rows, byRow, nil
+}
+
+func (w *BlastWizard) runMainKeywordRowsBySpecies(ctx context.Context, rows []tui.MainKeywordRow, speciesByRow map[int]model.SpeciesCandidate, wide bool) error {
+	results := make([]keywordSearchResult, len(rows))
+	workers := keywordSearchWorkerCountForSource(w.source, speciesByRow[0], len(rows))
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > len(rows) {
+		workers = len(rows)
+	}
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	var firstErr error
+	var mu sync.Mutex
+	for n := 0; n < workers; n++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				started := time.Now()
+				got, err := w.searchKeywordRowsWithTimeout(ctx, speciesByRow[i], rows[i].SearchTerm, wide)
+				results[i] = keywordSearchResult{index: i, started: started, ended: time.Now(), rows: got, err: err}
+				if err != nil {
+					mu.Lock()
+					if firstErr == nil {
+						firstErr = err
+					}
+					mu.Unlock()
+				}
+			}
+		}()
+	}
+	for i := range rows {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	if firstErr != nil {
+		return firstErr
+	}
+	groups := make([]model.KeywordSearchGroup, len(rows))
+	keywords := make([]string, len(rows))
+	labels := make([]string, len(rows))
+	loci := make([]string, len(rows))
+	for i, row := range rows {
+		keywords[i] = row.SearchTerm
+		labels[i] = row.SymbolName
+		loci[i] = row.GeneLocus
+		groups[i] = model.KeywordSearchGroup{SearchTerm: row.SearchTerm, Rows: results[i].rows, SearchStartedAt: results[i].started, SearchEndedAt: results[i].ended, SearchDurationMS: results[i].ended.Sub(results[i].started).Milliseconds()}
+	}
+	selected := speciesByRow[0]
+	return w.executeMainKeywordRows(ctx, selected, keywords, labels, loci, wide, false, false, groups)
 }
 
 func (w *BlastWizard) searchOrdinaryNCBICompleteTerms(ctx context.Context, selected model.SpeciesCandidate, keywords []string, wide bool) ([]model.KeywordSearchGroup, error) {
@@ -936,14 +1027,16 @@ func (w *BlastWizard) runMainBlastAction(ctx context.Context, state tui.MainInte
 	w.source = src
 	w.pendingMode = ModeBlast
 	w.prompt.SetDatabaseContext(databaseDisplayName(src.Name()))
-	selected, err := w.mainInterfaceSelectedSpecies(ctx, src, ModeBlast, state.Blast.SpeciesKey, state.Blast.SpeciesLabel, "")
-	if err != nil {
-		return err
-	}
 	rows := tui.MainBlastRowsForExecution(state.Blast.Rows)
 	if len(rows) == 0 {
 		return w.showInfo("BLAST input", "BLAST input was empty. Please paste one or more queries.", prompt.ErrBackToQueryInput)
 	}
+	resolvedRows, speciesByRow, err := w.resolveMainBlastRowSpecies(ctx, src, state.Blast, rows)
+	if err != nil {
+		return err
+	}
+	rows = resolvedRows
+	selected := speciesByRow[0]
 	_, rowIndexes := mainBlastRowsForWorkflow(state.Blast.Rows)
 	var rawRecords []string
 	for _, row := range rows {
@@ -963,10 +1056,6 @@ func (w *BlastWizard) runMainBlastAction(ctx context.Context, state tui.MainInte
 		if i < len(rows) && strings.TrimSpace(rows[i].GeneLocus) != "" {
 			setBlastQueryItemGeneLocus(&items[i], rows[i].GeneLocus)
 		}
-	}
-	requestConfig, err := w.mainBlastRequestConfig(ctx, selected, state.Blast.ProgramID)
-	if err != nil {
-		return err
 	}
 	candidates, err := w.speciesCandidatesForSource(ctx, src, nil)
 	if err != nil {
@@ -1002,7 +1091,62 @@ func (w *BlastWizard) runMainBlastAction(ctx context.Context, state tui.MainInte
 			return err
 		}
 	}
-	return w.executePreparedBlast(ctx, selected, prepared, requestConfig)
+	groups := make([]struct {
+		species model.SpeciesCandidate
+		items   []blastQueryItem
+	}, 0)
+	groupIndex := make(map[string]int)
+	for i, item := range prepared {
+		species := speciesByRow[i]
+		key := mainInterfaceSpeciesKey(species)
+		index, ok := groupIndex[key]
+		if !ok {
+			index = len(groups)
+			groupIndex[key] = index
+			groups = append(groups, struct {
+				species model.SpeciesCandidate
+				items   []blastQueryItem
+			}{species: species})
+		}
+		groups[index].items = append(groups[index].items, item)
+	}
+	for _, group := range groups {
+		requestConfig, configErr := w.mainBlastRequestConfig(ctx, group.species, state.Blast.ProgramID)
+		if configErr != nil {
+			return configErr
+		}
+		if err := w.executePreparedBlast(ctx, group.species, group.items, requestConfig); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (w *BlastWizard) resolveMainBlastRowSpecies(ctx context.Context, src source.DataSource, state tui.MainBlastState, rows []tui.MainBlastRow) ([]tui.MainBlastRow, map[int]model.SpeciesCandidate, error) {
+	candidates, err := w.speciesCandidatesForSource(ctx, src, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	byRow := make(map[int]model.SpeciesCandidate, len(rows))
+	lastKey, lastLabel := state.FallbackSpeciesKey, state.FallbackSpeciesLabel
+	for i := range rows {
+		if state.SpeciesMode != "custom" || strings.TrimSpace(rows[i].SpeciesLabel) == "" {
+			rows[i].SpeciesKey, rows[i].SpeciesLabel = lastKey, lastLabel
+		}
+		if strings.TrimSpace(rows[i].SpeciesKey) == "" && strings.TrimSpace(rows[i].SpeciesLabel) == "" {
+			return nil, nil, fmt.Errorf("row %d has no species", i+1)
+		}
+		selected := model.SpeciesCandidate{JBrowseName: rows[i].SpeciesKey, GenomeLabel: rows[i].SpeciesLabel}
+		for _, candidate := range candidates {
+			if mainInterfaceSpeciesKey(candidate) == rows[i].SpeciesKey || strings.EqualFold(mainInterfaceSpeciesShortLabel(candidate), rows[i].SpeciesLabel) {
+				selected = candidate
+				break
+			}
+		}
+		byRow[i] = selected
+		lastKey, lastLabel = rows[i].SpeciesKey, rows[i].SpeciesLabel
+	}
+	return rows, byRow, nil
 }
 
 func (w *BlastWizard) mainBlastRequestConfig(ctx context.Context, selected model.SpeciesCandidate, program string) (blastRequestConfig, error) {

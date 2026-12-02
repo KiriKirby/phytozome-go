@@ -89,19 +89,24 @@ type MainKeywordRow struct {
 }
 
 type MainBlastState struct {
-	DatabaseID   string
-	SpeciesKey   string
-	SpeciesLabel string
-	ProgramID    string
-	Rows         []MainBlastRow
-	Grid         GridEditorState
+	DatabaseID           string
+	SpeciesKey           string
+	SpeciesLabel         string
+	SpeciesMode          string
+	FallbackSpeciesKey   string
+	FallbackSpeciesLabel string
+	ProgramID            string
+	Rows                 []MainBlastRow
+	Grid                 GridEditorState
 }
 
 type MainBlastRow struct {
-	FASTA      string
-	SymbolName string
-	GeneLocus  string
-	Aliases    []string
+	FASTA        string
+	SymbolName   string
+	GeneLocus    string
+	SpeciesKey   string
+	SpeciesLabel string
+	Aliases      []string
 }
 
 type MainExploreState struct {
@@ -111,6 +116,7 @@ type MainExploreState struct {
 type MainSpeciesRequest struct {
 	Mode       string
 	DatabaseID string
+	Row        int
 }
 
 func (r MainInterfaceResult) SpeciesRequest() MainSpeciesRequest {
@@ -248,6 +254,9 @@ func NormalizeMainInterfaceState(state MainInterfaceState) MainInterfaceState {
 	if state.Blast.ProgramID == "" {
 		state.Blast.ProgramID = "blastn"
 	}
+	if state.Blast.SpeciesMode == "" {
+		state.Blast.SpeciesMode = "custom"
+	}
 	if len(state.Blast.Rows) == 0 {
 		state.Blast.Rows = []MainBlastRow{{}}
 	}
@@ -268,6 +277,15 @@ func normalizeGeneLocusPriorityDatabase(value string) string {
 	default:
 		return GeneLocusPriorityNone
 	}
+}
+
+func firstNonEmptyMain(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func MainKeywordRowsForExecution(rows []MainKeywordRow) []MainKeywordRow {
@@ -295,9 +313,10 @@ func MainBlastRowsForExecution(rows []MainBlastRow) []MainBlastRow {
 			FASTA:      normalizeMainGridValueForColumn(row.FASTA, gridColumn{KeepNL: true}),
 			SymbolName: normalizeMainGridValue(row.SymbolName),
 			GeneLocus:  normalizeMainGridValue(row.GeneLocus),
-			Aliases:    mainAliasChoices(row.SymbolName, row.Aliases),
+			SpeciesKey: normalizeMainSpeciesKey(row.SpeciesKey), SpeciesLabel: normalizeMainSpeciesValue(row.SpeciesLabel),
+			Aliases: mainAliasChoices(row.SymbolName, row.Aliases),
 		}
-		if normalized.FASTA == "" && normalized.SymbolName == "" && normalized.GeneLocus == "" {
+		if normalized.FASTA == "" && normalized.SymbolName == "" && normalized.GeneLocus == "" && normalized.SpeciesLabel == "" {
 			continue
 		}
 		out = append(out, normalized)
@@ -350,14 +369,27 @@ func normalizeMainSpeciesKey(value string) string {
 }
 
 func filterMainSpeciesOptions(query string, options []MainSpeciesOption) []MainSpeciesOption {
+	return filterMainSpeciesOptionsForDatabase(query, options, "")
+}
+
+func filterMainSpeciesOptionsForDatabase(query string, options []MainSpeciesOption, databaseID string) []MainSpeciesOption {
 	query = strings.ToLower(strings.TrimSpace(query))
+	category := ""
+	if strings.EqualFold(strings.TrimSpace(databaseID), "cyp") {
+		category, query = splitMainCYPSpeciesQuery(query)
+	}
 	if query == "" {
-		return append([]MainSpeciesOption(nil), options...)
+		if category == "" {
+			return append([]MainSpeciesOption(nil), options...)
+		}
 	}
 	parts := strings.Fields(query)
 	out := make([]MainSpeciesOption, 0, len(options))
 	for _, option := range options {
 		haystack := strings.ToLower(strings.Join([]string{option.Label, option.Description, option.SearchText, option.Key}, " "))
+		if category != "" && !strings.Contains(haystack, category) {
+			continue
+		}
 		matched := true
 		for _, part := range parts {
 			if !strings.Contains(haystack, part) {
@@ -372,6 +404,31 @@ func filterMainSpeciesOptions(query string, options []MainSpeciesOption) []MainS
 	return out
 }
 
+func splitMainCYPSpeciesQuery(query string) (string, string) {
+	query = strings.TrimSpace(strings.ToLower(query))
+	if query == "" {
+		return "", ""
+	}
+	first, rest, found := strings.Cut(query, " ")
+	if !found {
+		first, rest = query, ""
+	}
+	switch strings.TrimSuffix(first, ":") {
+	case "a", "animals":
+		return "animals", strings.TrimSpace(rest)
+	case "p", "plants":
+		return "plants", strings.TrimSpace(rest)
+	case "f", "fungi":
+		return "fungi", strings.TrimSpace(rest)
+	case "b", "bacteria":
+		return "bacteria", strings.TrimSpace(rest)
+	case "r", "protist", "protists":
+		return "protists", strings.TrimSpace(rest)
+	default:
+		return "", query
+	}
+}
+
 func MainKeywordValidationIssues(state MainKeywordState) []string {
 	cap := mainKeywordCapability(state.DatabaseID)
 	searchType := mainKeywordSearchTypeFor(cap, state.SearchTypeID)
@@ -379,11 +436,8 @@ func MainKeywordValidationIssues(state MainKeywordState) []string {
 	if strings.TrimSpace(state.DatabaseID) == "" {
 		issues = append(issues, "Choose a database.")
 	}
-	if searchType.RequiresSpecies && state.DatabaseID != "cyp" && strings.TrimSpace(state.SpeciesLabel) == "" {
-		issues = append(issues, "Set species.")
-	}
-	if state.DatabaseID == "cyp" && state.SpeciesMode != "custom" && strings.TrimSpace(state.FallbackSpeciesLabel) == "" {
-		issues = append(issues, "Set the CYP species for this mode.")
+	if searchType.RequiresSpecies && state.SpeciesMode != "custom" && strings.TrimSpace(firstNonEmptyMain(state.FallbackSpeciesLabel, state.SpeciesLabel)) == "" {
+		issues = append(issues, "Set the species for this mode.")
 	}
 	rows := MainKeywordRowsForExecution(state.Rows)
 	if len(rows) == 0 {
@@ -396,7 +450,7 @@ func MainKeywordValidationIssues(state MainKeywordState) []string {
 		if strings.TrimSpace(row.SearchTerm) == "" && !allowGeneLocusFallback {
 			issues = append(issues, fmt.Sprintf("Row %d is missing search term.", i+1))
 		}
-		if state.DatabaseID == "cyp" && state.SpeciesMode == "custom" && strings.TrimSpace(row.SpeciesLabel) == "" {
+		if searchType.RequiresSpecies && state.SpeciesMode == "custom" && strings.TrimSpace(row.SpeciesLabel) == "" && strings.TrimSpace(state.SpeciesLabel) == "" {
 			inherited := false
 			for j := i - 1; j >= 0; j-- {
 				if strings.TrimSpace(rows[j].SpeciesLabel) != "" {
@@ -418,8 +472,8 @@ func MainBlastValidationIssues(state MainBlastState) []string {
 	if strings.TrimSpace(state.DatabaseID) == "" {
 		issues = append(issues, "Choose a database.")
 	}
-	if cap.RequiresSpecies && strings.TrimSpace(state.SpeciesLabel) == "" {
-		issues = append(issues, "Set species.")
+	if cap.RequiresSpecies && state.SpeciesMode != "custom" && strings.TrimSpace(firstNonEmptyMain(state.FallbackSpeciesLabel, state.SpeciesLabel)) == "" {
+		issues = append(issues, "Set the species for this mode.")
 	}
 	if len(cap.BlastPrograms) > 0 && strings.TrimSpace(state.ProgramID) == "" {
 		issues = append(issues, "Choose a BLAST program.")
@@ -432,6 +486,18 @@ func MainBlastValidationIssues(state MainBlastState) []string {
 	for i, row := range rows {
 		if strings.TrimSpace(row.FASTA) == "" {
 			issues = append(issues, fmt.Sprintf("Row %d is missing FASTA or sequence.", i+1))
+		}
+		if cap.RequiresSpecies && state.SpeciesMode == "custom" && strings.TrimSpace(row.SpeciesLabel) == "" && strings.TrimSpace(state.SpeciesLabel) == "" {
+			inherited := false
+			for j := i - 1; j >= 0; j-- {
+				if strings.TrimSpace(rows[j].SpeciesLabel) != "" {
+					inherited = true
+					break
+				}
+			}
+			if !inherited {
+				issues = append(issues, fmt.Sprintf("Row %d has no species and no earlier row species to inherit.", i+1))
+			}
 		}
 	}
 	return issues
@@ -851,9 +917,9 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 	}
 	showSpeciesModal := func(tab string) {
 		state.ActiveTab = normalizeMainTab(tab)
-		request := MainSpeciesRequest{Mode: "keyword", DatabaseID: state.Keyword.DatabaseID}
+		request := MainSpeciesRequest{Mode: "keyword", DatabaseID: state.Keyword.DatabaseID, Row: state.Keyword.Grid.ActiveRow}
 		if state.ActiveTab == "blast" {
-			request = MainSpeciesRequest{Mode: "blast", DatabaseID: state.Blast.DatabaseID}
+			request = MainSpeciesRequest{Mode: "blast", DatabaseID: state.Blast.DatabaseID, Row: state.Blast.Grid.ActiveRow}
 		}
 		if page.SpeciesLoader == nil {
 			showModal("Species", "Species selection is not available in this build.")
@@ -923,7 +989,7 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 		}
 		applyFilter := func() {
 			if useSearch {
-				filtered = filterMainSpeciesOptions(input.GetText(), options)
+				filtered = filterMainSpeciesOptionsForDatabase(input.GetText(), options, request.DatabaseID)
 			} else {
 				filtered = append([]MainSpeciesOption(nil), options...)
 			}
@@ -1001,8 +1067,17 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 				return
 			}
 			if state.ActiveTab == "blast" {
-				state.Blast.SpeciesKey = option.Key
-				state.Blast.SpeciesLabel = option.Label
+				if state.Blast.SpeciesMode == "custom" && request.Row >= 0 && request.Row < len(state.Blast.Rows) {
+					state.Blast.Rows[request.Row].SpeciesKey = option.Key
+					state.Blast.Rows[request.Row].SpeciesLabel = option.Label
+				} else {
+					state.Blast.FallbackSpeciesKey = option.Key
+					state.Blast.FallbackSpeciesLabel = option.Label
+				}
+				if state.Blast.SpeciesMode == "all" {
+					state.Blast.SpeciesKey = option.Key
+					state.Blast.SpeciesLabel = option.Label
+				}
 			} else {
 				if state.Keyword.DatabaseID == "cyp" {
 					if state.Keyword.SpeciesMode == "custom" && state.Keyword.Grid.ActiveRow >= 0 && state.Keyword.Grid.ActiveRow < len(state.Keyword.Rows) {
@@ -1312,6 +1387,9 @@ func buildMainKeywordTab(app *tview.Application, state *MainInterfaceState, requ
 		state.Keyword.PLAZAGeneLocusPriority = false
 		state.Keyword.SpeciesLabel = ""
 		state.Keyword.SpeciesKey = ""
+		state.Keyword.SpeciesMode = "custom"
+		state.Keyword.FallbackSpeciesKey = ""
+		state.Keyword.FallbackSpeciesLabel = ""
 	}, refresh)
 	options.AddItem(newMainControlField("Database", db), 0, 1, true)
 	optionControls = append(optionControls, db)
@@ -1337,16 +1415,7 @@ func buildMainKeywordTab(app *tview.Application, state *MainInterfaceState, requ
 		state.Keyword.GeneLocusPriorityDatabase = GeneLocusPriorityNone
 		state.Keyword.PLAZAGeneLocusPriority = false
 	}
-	if searchType.ShowsSpecies && state.Keyword.DatabaseID != "cyp" {
-		button := newMainActionButton("Species", mainSpeciesButtonLabel(state.Keyword.SpeciesLabel), func() {
-			if requestSpecies != nil {
-				requestSpecies("keyword")
-			}
-		})
-		options.AddItem(newMainControlField("Species", button), 0, 1, false)
-		optionControls = append(optionControls, button)
-	}
-	if state.Keyword.DatabaseID == "cyp" {
+	if searchType.ShowsSpecies {
 		mode := mainDropDownWithRefresh("Species", []Option{{Value: "custom", Label: "Custom"}, {Value: "all", Label: "Set all"}, {Value: "fallback", Label: "Set remaining"}}, state.Keyword.SpeciesMode, func(value string) {
 			state.Keyword.SpeciesMode = value
 		}, refresh)
@@ -1408,19 +1477,35 @@ func buildMainBlastTab(app *tview.Application, state *MainInterfaceState, reques
 		state.Blast.DatabaseID = value
 		state.Blast.SpeciesLabel = ""
 		state.Blast.SpeciesKey = ""
+		state.Blast.SpeciesMode = "custom"
+		state.Blast.FallbackSpeciesKey = ""
+		state.Blast.FallbackSpeciesLabel = ""
 		cap := mainBlastCapability(value)
 		state.Blast.ProgramID = firstString(cap.BlastPrograms, "blastn")
 	}, refresh)
 	options.AddItem(newMainControlField("Database", db), 0, 1, true)
 	optionControls = append(optionControls, db)
 	if cap.ShowsSpecies {
-		button := newMainActionButton("Species", mainSpeciesButtonLabel(state.Blast.SpeciesLabel), func() {
-			if requestSpecies != nil {
+		mode := mainDropDownWithRefresh("Species", []Option{{Value: "custom", Label: "Custom"}, {Value: "all", Label: "Set all"}, {Value: "fallback", Label: "Set remaining"}}, state.Blast.SpeciesMode, func(value string) {
+			state.Blast.SpeciesMode = value
+		}, refresh)
+		mode.SetSelectedFunc(func(_ string, index int) {
+			values := []string{"custom", "all", "fallback"}
+			if index < 0 || index >= len(values) {
+				return
+			}
+			state.Blast.SpeciesMode = values[index]
+			if values[index] != "custom" && requestSpecies != nil {
 				requestSpecies("blast")
+			} else if refresh != nil {
+				refresh()
 			}
 		})
-		options.AddItem(newMainControlField("Species", button), 0, 1, false)
-		optionControls = append(optionControls, button)
+		options.AddItem(newMainControlField("Species", mode), 0, 1, false)
+		optionControls = append(optionControls, mode)
+		if state.Blast.SpeciesMode != "custom" {
+			state.Blast.SpeciesLabel = state.Blast.FallbackSpeciesLabel
+		}
 	}
 	if len(cap.BlastPrograms) > 0 {
 		programDrop := mainDropDownWithRefresh("Program", mainProgramOptions(cap.BlastPrograms), state.Blast.ProgramID, func(value string) {
@@ -1432,7 +1517,15 @@ func buildMainBlastTab(app *tview.Application, state *MainInterfaceState, reques
 	module.AddItem(options, mainOptionsHeight(cap.ShowsSpecies, len(cap.BlastPrograms) > 0), 0, false)
 
 	status := hintView("")
-	grid := newBlastGridEditor(&state.Blast.Rows, &state.Blast.Grid, status, cap)
+	grid := newBlastGridEditor(&state.Blast.Rows, &state.Blast.Grid, status, cap, state.Blast.SpeciesMode)
+	grid.onSpecialCell = func(row int, column string) {
+		if column == "species" {
+			state.Blast.Grid.ActiveRow = row
+			if requestSpecies != nil {
+				requestSpecies("blast")
+			}
+		}
+	}
 	content := newButtonFlex()
 	content.SetBorder(true)
 	content.SetTitle(" BLAST content ")
@@ -1502,8 +1595,8 @@ func newKeywordGridEditor(rows *[]MainKeywordRow, state *GridEditorState, status
 	if capability.ShowsGeneLocus {
 		cols = append(cols, gridColumn{ID: "locus", Title: "Gene locus", Weight: 2, Get: func(i int) string { return (*rows)[i].GeneLocus }, Set: func(i int, v string) { (*rows)[i].GeneLocus = v }})
 	}
-	showCYPRowSpecies := capability.ID == "cyp" && (len(speciesMode) == 0 || speciesMode[0] != "all")
-	if showCYPRowSpecies {
+	showRowSpecies := capability.ShowsSpecies && (len(speciesMode) == 0 || speciesMode[0] != "all")
+	if showRowSpecies {
 		cols = append(cols, gridColumn{ID: "species", Title: "Species", Weight: 3, ReadOnly: true, Get: func(i int) string {
 			row := (*rows)[i]
 			if strings.TrimSpace(row.SearchTerm) == "" && strings.TrimSpace(row.SymbolName) == "" && strings.TrimSpace(row.GeneLocus) == "" {
@@ -1520,7 +1613,7 @@ func newKeywordGridEditor(rows *[]MainKeywordRow, state *GridEditorState, status
 	return grid
 }
 
-func newBlastGridEditor(rows *[]MainBlastRow, state *GridEditorState, status *tview.TextView, capability mainCapability) *mainGridEditor {
+func newBlastGridEditor(rows *[]MainBlastRow, state *GridEditorState, status *tview.TextView, capability mainCapability, speciesMode ...string) *mainGridEditor {
 	ensure := func(n int) {
 		for len(*rows) < n {
 			*rows = append(*rows, MainBlastRow{})
@@ -1538,6 +1631,18 @@ func newBlastGridEditor(rows *[]MainBlastRow, state *GridEditorState, status *tv
 	}
 	if capability.ShowsGeneLocus {
 		cols = append(cols, gridColumn{ID: "locus", Title: "Gene locus", Weight: 2, Get: func(i int) string { return (*rows)[i].GeneLocus }, Set: func(i int, v string) { (*rows)[i].GeneLocus = v }})
+	}
+	if capability.ShowsSpecies && (len(speciesMode) == 0 || speciesMode[0] != "all") {
+		cols = append(cols, gridColumn{ID: "species", Title: "Species", Weight: 3, ReadOnly: true, Get: func(i int) string {
+			row := (*rows)[i]
+			if strings.TrimSpace(row.FASTA) == "" && strings.TrimSpace(row.SymbolName) == "" && strings.TrimSpace(row.GeneLocus) == "" {
+				return ""
+			}
+			if value := strings.TrimSpace(row.SpeciesLabel); value != "" {
+				return value
+			}
+			return "[ set species... ]"
+		}, Set: func(int, string) {}})
 	}
 	grid := newMainGridEditor(cols, func() int { return len(*rows) }, ensure, clean, state, status)
 	grid.fastaGrid = true
@@ -1596,7 +1701,8 @@ func MainBlastRowsForDisplay(rows []MainBlastRow) []MainBlastRow {
 			FASTA:      normalizeMainGridValueForColumn(row.FASTA, gridColumn{KeepNL: true}),
 			SymbolName: normalizeMainGridValue(row.SymbolName),
 			GeneLocus:  normalizeMainGridValue(row.GeneLocus),
-			Aliases:    mainAliasChoices(row.SymbolName, row.Aliases),
+			SpeciesKey: normalizeMainSpeciesKey(row.SpeciesKey), SpeciesLabel: normalizeMainSpeciesValue(row.SpeciesLabel),
+			Aliases: mainAliasChoices(row.SymbolName, row.Aliases),
 		}
 		if normalized.FASTA == "" && normalized.SymbolName == "" && normalized.GeneLocus == "" {
 			continue
