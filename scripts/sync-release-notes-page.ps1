@@ -21,8 +21,12 @@ if (-not (Test-Path -LiteralPath $targetPath -PathType Leaf)) {
     throw "Release notes page not found: $targetPath"
 }
 
-$releaseJson = gh api repos/KiriKirby/phytozome-go/releases --paginate
-$releases = $releaseJson | ConvertFrom-Json
+# --paginate writes one JSON document per page, which cannot be parsed as a
+# single value once the repository has more than one release page.  --slurp
+# produces one JSON array of pages; flatten it before rendering the log.
+$releasePagesJson = gh api repos/KiriKirby/phytozome-go/releases --paginate --slurp
+$releasePages = $releasePagesJson | ConvertFrom-Json
+$releases = @($releasePages | ForEach-Object { @($_) })
 
 function Normalize-Text {
     param([string]$Value)
