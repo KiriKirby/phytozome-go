@@ -21,12 +21,11 @@ if (-not (Test-Path -LiteralPath $targetPath -PathType Leaf)) {
     throw "Release notes page not found: $targetPath"
 }
 
-# --paginate writes one JSON document per page, which cannot be parsed as a
-# single value once the repository has more than one release page.  --slurp
-# produces one JSON array of pages; flatten it before rendering the log.
-$releasePagesJson = gh api repos/KiriKirby/phytozome-go/releases --paginate --slurp
-$releasePages = $releasePagesJson | ConvertFrom-Json
-$releases = @($releasePages | ForEach-Object { @($_) })
+# Keep the response as a single JSON document for ConvertFrom-Json.  The
+# repository's release log is well below GitHub's maximum 100 records here;
+# the former --paginate invocation concatenated separate page documents.
+$releaseJson = gh api "repos/KiriKirby/phytozome-go/releases?per_page=100"
+$releases = $releaseJson | ConvertFrom-Json
 
 function Normalize-Text {
     param([string]$Value)
