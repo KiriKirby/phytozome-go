@@ -11,6 +11,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -38,6 +39,85 @@ func TestFetchReleaseDatesAcceptsLegacyHTMLFallback(t *testing.T) {
 	}
 	if got := dates["Athaliana_TAIR10"]; got != "Jan 1, 2026" {
 		t.Fatalf("release date = %q, want HTML table date", got)
+	}
+}
+
+func TestDownloadCatalogSupportsRenamedEmbeddedVariables(t *testing.T) {
+	page := []byte(`
+<script>
+window.PHYTOZOME_BUNDLE_BASE = "https://portal.example.test/cfs/plant/phytozome_bundle/";
+const ORGANISM_CATALOG = [["Arabidopsis thaliana TAIR10", "TAIR9", "TAIR10", "Athaliana"]];
+</script>`)
+	base, entries, err := extractDownloadCatalog(page)
+	if err != nil {
+		t.Fatalf("extractDownloadCatalog returned error: %v", err)
+	}
+	if base.String() != "https://portal.example.test/cfs/plant/phytozome_bundle/" {
+		t.Fatalf("base = %q", base)
+	}
+	if len(entries) != 1 || entries[0].Folder != "Athaliana" || entries[0].Annotation != "TAIR10" {
+		t.Fatalf("unexpected catalogue entries: %#v", entries)
+	}
+}
+
+func TestDownloadCatalogFallsBackToBundleURLLiteral(t *testing.T) {
+	page := []byte(`
+<script>
+const CATALOG = [["Oryza sativa v7", "v7", "v7", "Osativa"]];
+const downloadRoot = "https://portal.example.test/cfs/plant/phytozome_bundle/";
+</script>`)
+	base, entries, err := extractDownloadCatalog(page)
+	if err != nil {
+		t.Fatalf("extractDownloadCatalog returned error: %v", err)
+	}
+	if base.Host != "portal.example.test" || len(entries) != 1 || entries[0].Folder != "Osativa" {
+		t.Fatalf("unexpected fallback parse: base=%q entries=%#v", base, entries)
+	}
+}
+
+func TestFetchTargetRecordsUsesDownloadCatalogWhenSPAIsUnavailable(t *testing.T) {
+	page := `<html><script>
+var BASE = "https://portal.example.test/cfs/plant/phytozome_bundle/";
+var DATA = [["Arabidopsis thaliana TAIR10", "TAIR9", "TAIR10", "Athaliana"], ["Oryza sativa v7", "v7", "v7", "Osativa"]];
+</script></html>`
+	client := NewClient(&http.Client{Transport: speciesRoundTripper(func(request *http.Request) (*http.Response, error) {
+		body := ""
+		switch request.URL.Host + request.URL.Path {
+		case "phytozome-next.jgi.doe.gov/":
+			body = page
+		case "portal.example.test/cfs/plant/phytozome_bundle/Athaliana/":
+			body = `<a href="Athaliana_167_TAIR10.gene.gff3.gz">GFF</a>`
+		case "portal.example.test/cfs/plant/phytozome_bundle/Osativa/":
+			body = `<a href="Osativa_323_v7.protein.fa.gz">protein</a>`
+		default:
+			return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Header: make(http.Header), Body: io.NopCloser(strings.NewReader("missing"))}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+	})})
+
+	targets, err := client.fetchTargetRecords(context.Background())
+	if err != nil {
+		t.Fatalf("fetchTargetRecords returned error: %v", err)
+	}
+	candidates := candidatesFromTargets(targets, nil)
+	if len(candidates) != 2 {
+		t.Fatalf("candidate count = %d, targets=%#v", len(candidates), targets)
+	}
+	if candidates[0].ProteomeID != 167 || candidates[1].ProteomeID != 323 {
+		t.Fatalf("unexpected candidates: %#v", candidates)
+	}
+}
+
+func TestFetchSpeciesCandidatesLiveWhenRequested(t *testing.T) {
+	if os.Getenv("PHYTOZOME_GO_LIVE_SPECIES_TEST") != "1" {
+		t.Skip("set PHYTOZOME_GO_LIVE_SPECIES_TEST=1 to check the current Phytozome source")
+	}
+	candidates, err := NewClient(nil).FetchSpeciesCandidates(context.Background())
+	if err != nil {
+		t.Fatalf("fetch live Phytozome candidates: %v", err)
+	}
+	if len(candidates) < 100 {
+		t.Fatalf("live candidates = %d, want at least 100", len(candidates))
 	}
 }
 

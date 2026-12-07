@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -37,6 +39,15 @@ var (
 	searchNoisePattern  = regexp.MustCompile(`[^a-z0-9]+`)
 	scriptSrcPattern    = regexp.MustCompile(`(?is)<script[^>]+src="([^"]+\.js)"`)
 	targetRecordPattern = regexp.MustCompile(`\{"attributes":\{.*?\},"name":".*?","proteomeId":\d+,"taxId":".*?"\}`)
+	// The outage/download page is deliberately parsed as an embedded-data
+	// document rather than as one exact HTML template.  Phytozome has changed
+	// this page several times already; these expressions accept ordinary
+	// declarations, window properties, and descriptive variable names while
+	// the JSON decoder below remains the authority for the actual catalogue.
+	downloadBasePattern = regexp.MustCompile(`(?is)(?:\b(?:var|let|const)\s+|\bwindow\s*\.\s*)[A-Z0-9_]*(?:BASE|BUNDLE)[A-Z0-9_]*\s*=\s*("(?:\\.|[^"\\])*")`)
+	downloadURLPattern  = regexp.MustCompile(`(?is)"(https?://[^"\\]*(?:phytozome[_-]?bundle|phytozome)[^"\\]*)"`)
+	downloadDataPattern = regexp.MustCompile(`(?is)(?:\b(?:var|let|const)\s+|\bwindow\s*\.\s*)[A-Z0-9_]*(?:DATA|CATALOG|ORGANISM|GENOME)[A-Z0-9_]*\s*=`)
+	downloadHrefPattern = regexp.MustCompile(`(?is)href\s*=\s*"([^"]+)"`)
 )
 
 type projectSection struct {
@@ -374,13 +385,288 @@ func (c *Client) fetchTargetRecords(ctx context.Context) (map[string]targetRecor
 	if err != nil {
 		return nil, err
 	}
+	// Phytozome's public outage/download page carries the current organism
+	// catalogue as an inline JavaScript data table.  Prefer it when present:
+	// unlike the retired SPA bundles, it is a first-party, server-rendered
+	// contract and each release directory names its real proteome ID.
+	if targets, downloadErr := c.fetchTargetRecordsFromDownloadCatalog(ctx, homePage); downloadErr == nil && len(targets) > 0 {
+		return targets, nil
+	} else if downloadErr != nil {
+		downloadErr = fmt.Errorf("outage download catalogue: %w", downloadErr)
+		return c.fetchTargetRecordsFromBundlesWithFallback(ctx, homePage, downloadErr)
+	}
+	return c.fetchTargetRecordsFromBundlesWithFallback(ctx, homePage, nil)
+}
 
+func (c *Client) fetchTargetRecordsFromBundlesWithFallback(ctx context.Context, homePage []byte, priorErr error) (map[string]targetRecord, error) {
 	scriptURLs, err := extractBundleScriptURLs(homePage)
+	if err != nil {
+		if priorErr != nil {
+			return nil, fmt.Errorf("%v; SPA bundle fallback: %w", priorErr, err)
+		}
+		return nil, err
+	}
+	targets, bundleErr := c.fetchTargetRecordsFromBundles(ctx, scriptURLs)
+	if bundleErr != nil && priorErr != nil {
+		return nil, fmt.Errorf("%v; SPA bundle fallback: %w", priorErr, bundleErr)
+	}
+	return targets, bundleErr
+}
+
+type downloadCatalogEntry struct {
+	Name       string
+	Assembly   string
+	Annotation string
+	Folder     string
+}
+
+type downloadProteome struct {
+	ID         int
+	Annotation string
+}
+
+func (c *Client) fetchTargetRecordsFromDownloadCatalog(ctx context.Context, page []byte) (map[string]targetRecord, error) {
+	baseURL, entries, err := extractDownloadCatalog(page)
 	if err != nil {
 		return nil, err
 	}
+	byFolder := make(map[string][]downloadCatalogEntry, len(entries))
+	for _, entry := range entries {
+		byFolder[entry.Folder] = append(byFolder[entry.Folder], entry)
+	}
 
-	return c.fetchTargetRecordsFromBundles(ctx, scriptURLs)
+	type directoryResult struct {
+		folder    string
+		proteomes []downloadProteome
+		err       error
+	}
+	folders := make([]string, 0, len(byFolder))
+	for folder := range byFolder {
+		folders = append(folders, folder)
+	}
+	sort.Strings(folders)
+	results := make([]directoryResult, len(folders))
+	spec := phygoboost.ParallelSpec{
+		Level:       phygoboost.ExecManaged,
+		Domain:      "portal.nersc.gov",
+		Description: "resolve phytozome download proteome identifiers",
+	}
+	// The shared resource manager ramps this host up only after successful,
+	// low-latency responses and backs off on pressure/rate limits.  This keeps
+	// the many independent small directory reads fast without an unbounded
+	// remote burst.
+	_ = phygoboost.ParallelForSpec(ctx, spec, len(folders), func(parallelCtx context.Context, index int) error {
+		folder := folders[index]
+		listing, fetchErr := c.fetchDownloadDirectory(parallelCtx, baseURL, folder)
+		if fetchErr != nil {
+			results[index] = directoryResult{folder: folder, err: fetchErr}
+			return nil
+		}
+		results[index] = directoryResult{folder: folder, proteomes: parseDownloadDirectoryProteomes(folder, listing)}
+		return nil
+	})
+
+	targets := make(map[string]targetRecord, len(entries))
+	for _, result := range results {
+		if result.err != nil || len(result.proteomes) == 0 {
+			continue
+		}
+		for _, entry := range byFolder[result.folder] {
+			for _, proteome := range matchingDownloadProteomes(entry, result.proteomes) {
+				key := fmt.Sprintf("%s_%d_%s", entry.Folder, proteome.ID, normalizeDownloadToken(proteome.Annotation))
+				targets[key] = downloadTargetRecord(entry, proteome)
+			}
+		}
+	}
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("download catalogue yielded no resolvable proteome identifiers")
+	}
+	return targets, nil
+}
+
+func extractDownloadCatalog(page []byte) (*url.URL, []downloadCatalogEntry, error) {
+	baseMatch := downloadBasePattern.FindSubmatch(page)
+	dataAt := downloadDataPattern.FindIndex(page)
+	baseText := ""
+	if len(baseMatch) >= 2 {
+		decoded, err := strconv.Unquote(string(baseMatch[1]))
+		if err != nil {
+			return nil, nil, fmt.Errorf("decode download base URL: %w", err)
+		}
+		baseText = decoded
+	} else if urlMatch := downloadURLPattern.FindSubmatch(page); len(urlMatch) >= 2 {
+		// The fallback expression captures the URL contents, not its quote
+		// delimiters, so applying strconv.Unquote here would reject a valid
+		// literal as an unterminated Go string.
+		baseText = string(urlMatch[1])
+	}
+	if strings.TrimSpace(baseText) == "" || dataAt == nil {
+		return nil, nil, fmt.Errorf("download catalogue is not present in page")
+	}
+	baseURL, err := url.Parse(strings.TrimSpace(baseText))
+	if err != nil || baseURL.Scheme == "" || baseURL.Host == "" {
+		return nil, nil, fmt.Errorf("invalid download base URL %q", baseText)
+	}
+	arrayStart := bytes.IndexByte(page[dataAt[1]:], '[')
+	if arrayStart < 0 {
+		return nil, nil, fmt.Errorf("download catalogue has no data array")
+	}
+	arrayStart += dataAt[1]
+	arrayEnd, ok := findMatchingJSONArrayEnd(page, arrayStart)
+	if !ok {
+		return nil, nil, fmt.Errorf("download catalogue data array is incomplete")
+	}
+	var raw [][]string
+	if err := json.Unmarshal(page[arrayStart:arrayEnd+1], &raw); err != nil {
+		return nil, nil, fmt.Errorf("decode download catalogue: %w", err)
+	}
+	entries := make([]downloadCatalogEntry, 0, len(raw))
+	for _, record := range raw {
+		if len(record) < 4 {
+			continue
+		}
+		entry := downloadCatalogEntry{Name: cleanText(record[0]), Assembly: cleanText(record[1]), Annotation: cleanText(record[2]), Folder: cleanText(record[3])}
+		if entry.Name != "" && entry.Annotation != "" && entry.Folder != "" {
+			entries = append(entries, entry)
+		}
+	}
+	if len(entries) == 0 {
+		return nil, nil, fmt.Errorf("download catalogue contains no valid organisms")
+	}
+	return baseURL, entries, nil
+}
+
+func (c *Client) fetchDownloadDirectory(ctx context.Context, baseURL *url.URL, folder string) ([]byte, error) {
+	if baseURL == nil || strings.TrimSpace(folder) == "" {
+		return nil, fmt.Errorf("invalid download directory request")
+	}
+	directoryURL := baseURL.ResolveReference(&url.URL{Path: path.Join(baseURL.Path, folder) + "/"})
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, directoryURL.String(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("create download directory request: %w", err)
+	}
+	resp, err := c.baseHTTP.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("fetch download directory %s: %w", folder, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("fetch download directory %s: unexpected status %s", folder, resp.Status)
+	}
+	return readLimited(resp.Body, maxPhytozomeHTMLBytes, "download directory response")
+}
+
+func parseDownloadDirectoryProteomes(folder string, listing []byte) []downloadProteome {
+	prefix := strings.TrimSpace(folder) + "_"
+	seen := make(map[string]struct{})
+	proteomes := make([]downloadProteome, 0, 4)
+	for _, match := range downloadHrefPattern.FindAllSubmatch(listing, -1) {
+		if len(match) < 2 {
+			continue
+		}
+		href := html.UnescapeString(string(match[1]))
+		parsed, err := url.Parse(href)
+		if err != nil {
+			continue
+		}
+		name := path.Base(parsed.Path)
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		lowerName := strings.ToLower(name)
+		suffix := ""
+		for _, candidate := range []string{".gene.gff3.gz", ".protein_primarytranscriptonly.fa.gz", ".protein.fa.gz"} {
+			if strings.HasSuffix(lowerName, candidate) {
+				suffix = candidate
+				break
+			}
+		}
+		if suffix == "" {
+			continue
+		}
+		body := name[len(prefix) : len(name)-len(suffix)]
+		separator := strings.IndexByte(body, '_')
+		if separator <= 0 || separator >= len(body)-1 {
+			continue
+		}
+		id, err := ParseProteomeID(body[:separator])
+		if err != nil {
+			continue
+		}
+		annotation := cleanText(body[separator+1:])
+		key := strconv.Itoa(id) + "|" + normalizeDownloadToken(annotation)
+		if annotation == "" {
+			continue
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		proteomes = append(proteomes, downloadProteome{ID: id, Annotation: annotation})
+	}
+	return proteomes
+}
+
+func matchingDownloadProteomes(entry downloadCatalogEntry, proteomes []downloadProteome) []downloadProteome {
+	want := normalizeDownloadToken(entry.Annotation)
+	out := make([]downloadProteome, 0, 1)
+	for _, proteome := range proteomes {
+		if normalizeDownloadToken(proteome.Annotation) == want {
+			out = append(out, proteome)
+		}
+	}
+	return out
+}
+
+func normalizeDownloadToken(value string) string {
+	return strings.ReplaceAll(normalizeSearchLoose(value), " ", "")
+}
+
+func downloadTargetRecord(entry downloadCatalogEntry, proteome downloadProteome) targetRecord {
+	var record targetRecord
+	record.Name = entry.Name
+	record.ProteomeID = proteome.ID
+	record.Attributes.JBrowseName = fmt.Sprintf("%s_%d", entry.Folder, proteome.ID)
+	record.Attributes.DisplayName = entry.Name
+	record.Attributes.DisplayVersion = entry.Annotation
+	return record
+}
+
+func findMatchingJSONArrayEnd(value []byte, start int) (int, bool) {
+	depth := 0
+	inString := false
+	escaped := false
+	for index := start; index < len(value); index++ {
+		ch := value[index]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if ch == '\\' && inString {
+			escaped = true
+			continue
+		}
+		if ch == '"' {
+			inString = !inString
+			continue
+		}
+		if inString {
+			continue
+		}
+		switch ch {
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				return index, true
+			}
+			if depth < 0 {
+				return 0, false
+			}
+		}
+	}
+	return 0, false
 }
 
 func (c *Client) fetchTargetRecordsFromBundles(ctx context.Context, scriptURLs []string) (map[string]targetRecord, error) {
