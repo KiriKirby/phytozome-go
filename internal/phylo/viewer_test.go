@@ -959,6 +959,53 @@ func TestViewerMSAApplyKeepsPayloadOrderAndState(t *testing.T) {
 	}
 }
 
+func TestViewerMSAApplyUsesTaxonIDAndCanonicalCanvasCoordinates(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	server := NewViewerServer("127.0.0.1:0")
+	if err := server.Start(ctx); err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	server.SetMSAPayload("canvas", ViewerPayload{Metadata: Metadata{Records: []InputRecord{
+		{TaxonID: "first", DisplayName: "duplicate", CanvasItemIndex: 0, CanvasRow: 0},
+		{TaxonID: "second", DisplayName: "duplicate", CanvasItemIndex: 1, CanvasRow: 0},
+	}}})
+	var applied MSAApplyRequest
+	server.SetMSAApplyHandler(func(_ context.Context, _ string, req MSAApplyRequest) (MSAApplyResponse, error) {
+		applied = req
+		return MSAApplyResponse{Accepted: true}, nil
+	})
+	// A name-only legacy row and a taxon row with conflicting coordinates must
+	// be ignored. Only the exact taxon/payload pair may reach Canvas.
+	resp, err := http.Post(server.URL()+"/sessions/canvas/msa/apply", "application/json", strings.NewReader(`{"rows":[{"name":"duplicate","index":0,"state":"yellow"},{"taxon_id":"second","canvas_item_index":2,"canvas_row":1,"state":"yellow"},{"taxon_id":"first","canvas_item_index":2,"canvas_row":1,"state":"red"}]}`))
+	if err != nil {
+		t.Fatalf("MSA apply request failed: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("MSA apply status = %d", resp.StatusCode)
+	}
+	if len(applied.Rows) != 1 || applied.Rows[0].TaxonID != "second" || applied.Rows[0].CanvasItemIndex == nil || *applied.Rows[0].CanvasItemIndex != 1 || applied.Rows[0].CanvasRow == nil || *applied.Rows[0].CanvasRow != 0 {
+		t.Fatalf("Apply should retain only canonical second Canvas row, got %#v", applied.Rows)
+	}
+}
+
+func TestNormalizeMSASequencesSkipsMissingExplicitTaxonDespiteDuplicateName(t *testing.T) {
+	payload := ViewerPayload{Metadata: Metadata{Records: []InputRecord{
+		{TaxonID: "retained", DisplayName: "duplicate", CanvasItemIndex: 1, CanvasRow: 0},
+	}}}
+	sequences := []MSASequenceState{{
+		TaxonID:     "filtered-out",
+		DisplayName: "duplicate",
+		Description: "must not cross-write retained Canvas row",
+		Sequence:    "WRONG",
+		Index:       0,
+	}}
+	if got := normalizeMSASequencesForPayload(sequences, payload); len(got) != 0 {
+		t.Fatalf("filtered explicit taxon must not be recovered by duplicate name, got %#v", got)
+	}
+}
+
 func TestViewerMSAApplyRejectsExcessiveRows(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -1303,8 +1350,8 @@ func TestViewerServerMSASelectionDefaultsAndApply(t *testing.T) {
 
 	resp, err := http.Post(server.URL()+"/sessions/test/msa/apply", "application/json", strings.NewReader(`{
 		"rows": [
-			{"name": "alpha", "index": 0, "state": "yellow"},
-			{"index": 1, "state": "red"},
+			{"taxon_id": "PHGOT000001", "name": "alpha", "index": 0, "state": "yellow"},
+			{"taxon_id": "PHGOT000002", "index": 1, "state": "red"},
 			{"taxon_id": "", "state": "green"},
 			{"taxon_id": "ignored", "state": "not-a-state"}
 		]

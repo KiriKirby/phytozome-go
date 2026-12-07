@@ -74,6 +74,7 @@ func (w *BlastWizard) runCanvasMode(ctx context.Context, state canvasLaunchState
 		state.NextNumericID = selection.NextNumericID
 		activeTreeSettings = selection.TreeSettings
 		w.installCanvasTreeMSAApplyHandler(&state, &activeTreeSettings)
+		w.syncCanvasMSASelectionFromCanvas(state.Items)
 		switch strings.TrimSpace(selection.Action) {
 		case "", "view":
 			if !selection.GenerateFile {
@@ -721,6 +722,15 @@ func (w *BlastWizard) applyMSASelectionToCanvasState(state *canvasLaunchState, r
 		if !ok {
 			continue
 		}
+		// The viewer reconstructs these zero-based coordinates from the payload.
+		// Verify again at the mutation boundary so a stale Apply cannot change a
+		// same-name row in another Canvas item.
+		if row.CanvasItemIndex != nil && *row.CanvasItemIndex != record.CanvasItemIndex {
+			continue
+		}
+		if row.CanvasRow != nil && *row.CanvasRow != record.CanvasRow {
+			continue
+		}
 		wantSelected := strings.EqualFold(strings.TrimSpace(row.State), "green")
 		itemIndexes := make([]int, 0, 1)
 		// InputRecord carries the zero-based Canvas item coordinate that created
@@ -863,6 +873,102 @@ func canvasSelectionMasks(items []model.CanvasItem) ([][]bool, [][]bool) {
 		msaFlags[i] = normalizeCanvasMSAFlags(items[i].MSAFlags, len(items[i].Rows))
 	}
 	return selected, msaFlags
+}
+
+// syncCanvasMSASelectionFromCanvas makes Canvas the authoritative source for
+// checkbox changes made in PHgo itself. The currently aligned payload is the
+// only set of rows Jalview can display, so only its stable taxon IDs are
+// projected; rows newly checked in Canvas appear after the normal refresh
+// builds their alignment payload. Durable Jalview editing state remains intact.
+func (w *BlastWizard) syncCanvasMSASelectionFromCanvas(items []model.CanvasItem) {
+	if w == nil {
+		return
+	}
+	payload := w.canvasTreeLastMSAPayload
+	if payload.UpdatedAt.IsZero() && strings.TrimSpace(payload.AlignedFASTA) == "" {
+		payload = w.canvasTreeLastPayload
+	}
+	if len(payload.Metadata.Records) == 0 {
+		return
+	}
+	selection := canvasMSAStateFromItems(items, payload)
+	state := w.canvasTreeMSAState
+	w.canvasTreeViewerMu.Lock()
+	server := w.canvasTreeViewer
+	w.canvasTreeViewerMu.Unlock()
+	if server != nil {
+		if live := server.GetMSAState(w.canvasTreeSessionID()); len(live.Rows) > 0 || len(live.Sequences) > 0 || len(live.Groups) > 0 || len(live.Annotations) > 0 || len(live.Features) > 0 || len(live.Settings) > 0 || len(live.Colours) > 0 || len(live.Markers) > 0 {
+			// Browser state is newest when it exists, but it can legitimately be
+			// rows-only while the Wizard still holds durable data restored from a
+			// snapshot. Merge only absent fields before replacing the authoritative
+			// Canvas checkbox rows below.
+			state = mergeCanvasMSADurableState(live, state)
+		}
+	}
+	state.SchemaVersion = 2
+	state.UpdatedAt = time.Now()
+	state.Rows = selection.Rows
+	w.canvasTreeMSAState = state
+	if server != nil {
+		server.SetMSAState(w.canvasTreeSessionID(), state)
+	}
+}
+
+// mergeCanvasMSADurableState keeps explicit values from live Viewer state and
+// fills only nil fields from the Wizard cache. Nil differs from an empty slice
+// or map here: the latter is an intentional user clear and must remain clear.
+func mergeCanvasMSADurableState(live phylo.MSAState, cached phylo.MSAState) phylo.MSAState {
+	out := live
+	if out.SchemaVersion == 0 {
+		out.SchemaVersion = cached.SchemaVersion
+	}
+	if out.Sequences == nil {
+		out.Sequences = append([]phylo.MSASequenceState(nil), cached.Sequences...)
+	}
+	if out.ViewerState == nil {
+		out.ViewerState = cloneCanvasMSAAnyMap(cached.ViewerState)
+	}
+	if out.Settings == nil {
+		out.Settings = cloneCanvasMSAAnyMap(cached.Settings)
+	}
+	if out.Colours == nil {
+		out.Colours = cloneCanvasMSAAnyMap(cached.Colours)
+	}
+	if out.Annotations == nil {
+		out.Annotations = cloneCanvasMSAAnyMapSlice(cached.Annotations)
+	}
+	if out.Features == nil {
+		out.Features = cloneCanvasMSAAnyMapSlice(cached.Features)
+	}
+	if out.Groups == nil {
+		out.Groups = cloneCanvasMSAAnyMapSlice(cached.Groups)
+	}
+	if out.Markers == nil {
+		out.Markers = cloneCanvasMSAAnyMapSlice(cached.Markers)
+	}
+	return out
+}
+
+func cloneCanvasMSAAnyMap(in map[string]any) map[string]any {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]any, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
+}
+
+func cloneCanvasMSAAnyMapSlice(in []map[string]any) []map[string]any {
+	if in == nil {
+		return nil
+	}
+	out := make([]map[string]any, len(in))
+	for i := range in {
+		out[i] = cloneCanvasMSAAnyMap(in[i])
+	}
+	return out
 }
 
 func (w *BlastWizard) buildCanvasTreeArtifacts(ctx context.Context, state canvasLaunchState, selectedRows []canvasSelectedRow, settings phylo.TreeSettings) (phylo.RunResult, error) {
@@ -2811,6 +2917,9 @@ func canvasCoordinatePrefix(canvasItemIndex int, rowIndex int) string {
 }
 
 func canvasTreeRecordMatchesSelectedRow(record phylo.InputRecord, selected canvasSelectedRow) bool {
+	if record.CanvasItemIndex != selected.ItemIndex {
+		return false
+	}
 	if record.CanvasRow != selected.RowIndex {
 		return false
 	}

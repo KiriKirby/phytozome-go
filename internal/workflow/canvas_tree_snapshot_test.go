@@ -2140,6 +2140,25 @@ func TestApplyMSASelectionToCanvasStateUsesCanvasItemIndexWithDuplicateTitles(t 
 	}
 }
 
+func TestApplyMSASelectionToCanvasStateRejectsConflictingPayloadCoordinates(t *testing.T) {
+	w := NewBlastWizard(nil)
+	w.canvasTreeLastPlan = phylo.RunPlan{Records: []phylo.InputRecord{
+		{TaxonID: "first", CanvasItem: "duplicate", CanvasItemIndex: 0, CanvasRow: 0},
+		{TaxonID: "second", CanvasItem: "duplicate", CanvasItemIndex: 1, CanvasRow: 0},
+	}}
+	state := canvasLaunchState{Items: []model.CanvasItem{
+		{Title: "duplicate", Selected: []bool{true}, Rows: []model.CanvasRow{{Kind: model.CanvasKindFasta}}},
+		{Title: "duplicate", Selected: []bool{true}, Rows: []model.CanvasRow{{Kind: model.CanvasKindFasta}}},
+	}}
+	wrongItem, rowZero := 0, 0
+	if w.applyMSASelectionToCanvasState(&state, phylo.MSAApplyRequest{Rows: []phylo.MSAApplyRow{{TaxonID: "second", CanvasItemIndex: &wrongItem, CanvasRow: &rowZero, State: "yellow"}}}) {
+		t.Fatal("conflicting canonical coordinates must not mutate Canvas")
+	}
+	if !state.Items[0].Selected[0] || !state.Items[1].Selected[0] {
+		t.Fatalf("conflicting Apply changed Canvas selection: %#v", state.Items)
+	}
+}
+
 func TestCanvasTreeRowSourcesPreserveTaxonIDsAfterMSAFiltering(t *testing.T) {
 	w := NewBlastWizard(nil)
 	w.canvasTreeLastPlan = phylo.RunPlan{Records: []phylo.InputRecord{
@@ -2257,6 +2276,171 @@ func TestCanvasMSAStateUsesIndexedCanvasCoordinatesWithDuplicateTitles(t *testin
 	state := canvasMSAStateFromItems(items, payload)
 	if got, want := []string{state.Rows[0].State, state.Rows[1].State}, []string{"green", "yellow"}; !slices.Equal(got, want) {
 		t.Fatalf("MSA states = %#v, want exact indexed Canvas states %#v", got, want)
+	}
+}
+
+func TestSyncCanvasMSASelectionFromCanvasProjectsMultipleItemsAndKeepsJalviewState(t *testing.T) {
+	w := NewBlastWizard(nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	server := phylo.NewViewerServer("127.0.0.1:0")
+	if err := server.Start(ctx); err != nil {
+		t.Fatalf("viewer server start: %v", err)
+	}
+	w.canvasTreeViewer = server
+	payload := phylo.ViewerPayload{SessionID: "canvas", UpdatedAt: time.Now(), Metadata: phylo.Metadata{Records: []phylo.InputRecord{
+		{TaxonID: "a", CanvasItemIndex: 0, CanvasRow: 0},
+		{TaxonID: "b", CanvasItemIndex: 0, CanvasRow: 1},
+		{TaxonID: "c", CanvasItemIndex: 1, CanvasRow: 0},
+		{TaxonID: "d", CanvasItemIndex: 1, CanvasRow: 1},
+	}}}
+	server.SetMSAPayload("canvas", payload)
+	w.canvasTreeLastMSAPayload = payload
+	w.canvasTreeMSAState = phylo.MSAState{Settings: map[string]any{"wrap_alignment": true}, Groups: []map[string]any{{"name": "kept"}}}
+	items := []model.CanvasItem{
+		{Rows: []model.CanvasRow{{}, {}}, Selected: []bool{true, false}, MSAFlags: []bool{false, true}},
+		{Rows: []model.CanvasRow{{}, {}}, Selected: []bool{false, false}, MSAFlags: []bool{false, true}},
+	}
+	w.syncCanvasMSASelectionFromCanvas(items)
+	state := server.GetMSAState("canvas")
+	if got, want := []string{state.Rows[0].State, state.Rows[1].State, state.Rows[2].State, state.Rows[3].State}, []string{"green", "yellow", "red", "yellow"}; !slices.Equal(got, want) {
+		t.Fatalf("Canvas→MSA states = %#v, want %#v", got, want)
+	}
+	if state.Settings["wrap_alignment"] != true || len(state.Groups) != 1 {
+		t.Fatalf("Canvas selection sync lost durable Jalview state: %#v", state)
+	}
+}
+
+func TestDesktopTestSnapshotMSAMultiCanvasRoundTrip(t *testing.T) {
+	path := strings.TrimSpace(os.Getenv("PHYTOZOME_MSA_SNAPSHOT"))
+	if path == "" {
+		t.Skip("set PHYTOZOME_MSA_SNAPSHOT to run the Desktop multi-Canvas MSA regression")
+	}
+	snapshot, err := sessionsnapshot.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read MSA snapshot: %v", err)
+	}
+	if snapshot.Canvas == nil || len(snapshot.Canvas.Items) < 3 {
+		t.Fatalf("snapshot must contain multiple Canvas items, got %#v", snapshot.Canvas)
+	}
+	items := canvasItemsFromSnapshot(snapshot.Canvas.Items)
+	for itemIndex := range items {
+		items[itemIndex].Selected = make([]bool, len(items[itemIndex].Rows))
+		items[itemIndex].MSAFlags = make([]bool, len(items[itemIndex].Rows))
+	}
+	records := make([]phylo.InputRecord, 0)
+	initialStates := make(map[string]string)
+	for itemIndex := range items {
+		for rowIndex := range items[itemIndex].Rows {
+			taxonID := fmt.Sprintf("TEST%03d", len(records)+1)
+			state := []string{"green", "yellow", "red"}[len(records)%3]
+			initialStates[taxonID] = state
+			items[itemIndex].Selected[rowIndex] = state == "green"
+			items[itemIndex].MSAFlags[rowIndex] = state == "yellow"
+			records = append(records, phylo.InputRecord{TaxonID: taxonID, CanvasItem: items[itemIndex].Title, CanvasItemIndex: itemIndex, CanvasRow: rowIndex})
+		}
+	}
+	if len(records) < 4 {
+		t.Fatalf("test.pgo must contain at least four Canvas rows, got %d", len(records))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	server := phylo.NewViewerServer("127.0.0.1:0")
+	if err := server.Start(ctx); err != nil {
+		t.Fatalf("viewer server start: %v", err)
+	}
+	w := NewBlastWizard(nil)
+	w.canvasTreeViewer = server
+	w.canvasTreeLastPlan = phylo.RunPlan{SessionID: "canvas", Records: records, Metadata: phylo.Metadata{Records: records}}
+	w.updateCanvasTreeMSARowMap(w.canvasTreeLastPlan)
+	payload := phylo.ViewerPayload{SessionID: "canvas", UpdatedAt: time.Now(), AlignedFASTA: ">TEST001\nAAAA\n", Metadata: phylo.Metadata{Records: records}}
+	w.canvasTreeLastPayload, w.canvasTreeLastMSAPayload = payload, payload
+	server.SetMSAPayload("canvas", payload)
+	w.syncCanvasMSASelectionFromCanvas(items)
+	if got := server.GetMSAState("canvas"); len(got.Rows) != len(records) {
+		t.Fatalf("initial Canvas→MSA row count = %d, want %d", len(got.Rows), len(records))
+	} else {
+		for index, row := range got.Rows {
+			record := records[index]
+			if row.TaxonID != record.TaxonID || row.CanvasItemIndex != record.CanvasItemIndex || row.CanvasRow != record.CanvasRow || row.State != initialStates[record.TaxonID] {
+				t.Fatalf("Canvas→MSA row %d mismatch: got %#v, record %#v state=%q", index, row, record, initialStates[record.TaxonID])
+			}
+		}
+	}
+	state := canvasLaunchState{Items: items}
+	nextState := func(previous string) string {
+		switch previous {
+		case "green":
+			return "yellow"
+		case "yellow":
+			return "red"
+		default:
+			return "green"
+		}
+	}
+	expectedAfterApply := make(map[string]string, len(records))
+	refreshed := make([]phylo.InputRecord, 0, len(records))
+	for _, record := range records {
+		next := nextState(initialStates[record.TaxonID])
+		expectedAfterApply[record.TaxonID] = next
+		if next == "green" {
+			refreshed = append(refreshed, record)
+		}
+	}
+	w.canvasTreeMSAApplyRun = func(_ context.Context, runState canvasLaunchState, _ phylo.TreeSettings) error {
+		selected := selectedCanvasRowsInOrder(runState.Items)
+		if len(selected) != len(refreshed) {
+			t.Fatalf("MSA→Canvas selected rows = %d, want %d", len(selected), len(refreshed))
+		}
+		for index, current := range selected {
+			want := refreshed[index]
+			if current.ItemIndex != want.CanvasItemIndex || current.RowIndex != want.CanvasRow {
+				t.Fatalf("MSA→Canvas selected coordinate %d = [%d,%d], want [%d,%d]", index, current.ItemIndex+1, current.RowIndex+1, want.CanvasItemIndex+1, want.CanvasRow+1)
+			}
+		}
+		return w.updateCanvasTreeViewer(context.Background(), phylo.RunPlan{SessionID: "canvas", UpdatedAt: time.Now(), AlignedFASTA: ">TEST001\nAAAA\n>TEST004\nDDDD\n", Newick: "(TEST001,TEST004);", Records: refreshed, Metadata: phylo.Metadata{Records: refreshed}})
+	}
+	w.installCanvasTreeMSAApplyHandlerOnServer(server, &state, nil)
+	requestRows := make([]map[string]any, 0, len(records))
+	for _, record := range records {
+		requestRows = append(requestRows, map[string]any{
+			"taxon_id":          record.TaxonID,
+			"canvas_item_index": record.CanvasItemIndex + 1,
+			"canvas_row":        record.CanvasRow + 1,
+			"state":             expectedAfterApply[record.TaxonID],
+		})
+	}
+	request, err := json.Marshal(map[string]any{"rows": requestRows})
+	if err != nil {
+		t.Fatalf("marshal MSA Apply request: %v", err)
+	}
+	resp, err := http.Post(server.URL()+"/sessions/canvas/msa/apply", "application/json", strings.NewReader(string(request)))
+	if err != nil {
+		t.Fatalf("MSA Apply request: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("MSA Apply status = %d body=%s", resp.StatusCode, body)
+	}
+	for _, record := range records {
+		item := state.Items[record.CanvasItemIndex]
+		gotSelected := item.Selected[record.CanvasRow]
+		gotMSAFlag := item.MSAFlags[record.CanvasRow]
+		want := expectedAfterApply[record.TaxonID]
+		if gotSelected != (want == "green") || gotMSAFlag != (want == "yellow") {
+			t.Fatalf("MSA→Canvas %s coordinate [%d,%d] = selected=%t msaFlag=%t, want state=%s", record.TaxonID, record.CanvasItemIndex+1, record.CanvasRow+1, gotSelected, gotMSAFlag, want)
+		}
+	}
+	final := server.GetMSAState("canvas")
+	if len(final.Rows) != len(refreshed) {
+		t.Fatalf("refreshed MSA state count = %d, want %d", len(final.Rows), len(refreshed))
+	}
+	for index, row := range final.Rows {
+		want := refreshed[index]
+		if row.TaxonID != want.TaxonID || row.CanvasItemIndex != want.CanvasItemIndex || row.CanvasRow != want.CanvasRow || row.State != "green" {
+			t.Fatalf("refreshed MSA row %d = %#v, want taxon=%s coordinate=[%d,%d] green", index, row, want.TaxonID, want.CanvasItemIndex+1, want.CanvasRow+1)
+		}
 	}
 }
 

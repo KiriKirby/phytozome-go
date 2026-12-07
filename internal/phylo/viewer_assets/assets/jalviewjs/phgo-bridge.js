@@ -314,8 +314,6 @@
     const data = await fetchJSON(`/sessions/${encodeURIComponent(session)}/msa/selection`);
     const rows = Array.isArray(data.rows) ? data.rows : [];
     const selection = new Map();
-    const byName = new Map();
-    const byIndex = new Map();
     for (const row of rows) {
       const taxonID = String(row.taxon_id || "").trim();
       const displayName = String(row.display_name || "").trim();
@@ -333,12 +331,8 @@
         state: normalizeSelectionState(row.state)
       };
       selection.set(taxonID, entry);
-      if (displayName) byName.set(displayName, entry);
-      if (entry.index >= 0) byIndex.set(entry.index, entry);
     }
     window.__PHGOMSASelection = selection;
-    window.__PHGOMSASelectionByName = byName;
-    window.__PHGOMSASelectionByIndex = byIndex;
   }
 
   function javaListToArray(value, limit) {
@@ -1493,13 +1487,6 @@
     const taxonKey = String(taxonID || "").trim();
     const selection = window.__PHGOMSASelection || new Map();
     if (taxonKey && selection.has(taxonKey)) return selection.get(taxonKey);
-    const key = String(name || "").trim();
-    const byName = window.__PHGOMSASelectionByName || new Map();
-    if (key && byName.has(key)) return byName.get(key);
-    if (key && selection.has(key)) return selection.get(key);
-    const numericIndex = Number.isFinite(index) ? index : Number.parseInt(index, 10);
-    const byIndex = window.__PHGOMSASelectionByIndex || new Map();
-    if (Number.isFinite(numericIndex) && byIndex.has(numericIndex)) return byIndex.get(numericIndex);
     return null;
   }
 
@@ -1544,16 +1531,6 @@
     entry.state = nextSelectionState(entry.state);
     const selection = window.__PHGOMSASelection || new Map();
     selection.set(entry.taxonID, entry);
-    if (entry.displayName) {
-      const byName = window.__PHGOMSASelectionByName || new Map();
-      byName.set(entry.displayName, entry);
-      window.__PHGOMSASelectionByName = byName;
-    }
-    if (entry.index >= 0) {
-      const byIndex = window.__PHGOMSASelectionByIndex || new Map();
-      byIndex.set(entry.index, entry);
-      window.__PHGOMSASelectionByIndex = byIndex;
-    }
     window.__PHGOMSASelection = selection;
     if (repaint !== false) requestMSARepaint();
     scheduleMSAStateSave("selection-toggle", 250, false);
@@ -1566,15 +1543,14 @@
     const selection = window.__PHGOMSASelection || new Map();
     const frame = mainAlignmentFrame(null);
     const sequencesByTaxon = new Map();
-    const sequencesByIndex = new Map();
-    const sequencesByName = new Map();
     for (const seqRow of collectMSASequences(frame)) {
       if (seqRow.taxon_id) sequencesByTaxon.set(seqRow.taxon_id, seqRow);
-      if (Number.isFinite(seqRow.index)) sequencesByIndex.set(seqRow.index, seqRow);
-      if (seqRow.display_name) sequencesByName.set(seqRow.display_name, seqRow);
     }
     const rows = [...selection.values()].map((entry) => {
-      const seqRow = sequencesByTaxon.get(entry.taxonID) || sequencesByIndex.get(entry.index) || sequencesByName.get(entry.displayName) || {};
+      // Never attach an edited sequence to a row merely because it currently
+      // has the same visible name or index. Sorting and duplicate Canvas names
+      // make both values non-identities.
+      const seqRow = sequencesByTaxon.get(entry.taxonID) || {};
       return {
         taxon_id: entry.taxonID,
         name: seqRow.display_name || entry.displayName || "",
@@ -1582,6 +1558,8 @@
         description: seqRow.description || "",
         sequence: seqRow.sequence || "",
         index: entry.index,
+        canvas_item_index: entry.canvasItemIndex,
+        canvas_row: entry.canvasRow,
         state: normalizeSelectionState(entry.state)
       };
     });

@@ -55,7 +55,11 @@ type MSAApplyRow struct {
 	Description string `json:"description,omitempty"`
 	Sequence    string `json:"sequence,omitempty"`
 	Index       *int   `json:"index,omitempty"`
-	State       string `json:"state"`
+	// These are one-based browser coordinates. TaxonID remains authoritative;
+	// coordinates are checked to reject a stale or cross-session Apply request.
+	CanvasItemIndex *int   `json:"canvas_item_index,omitempty"`
+	CanvasRow       *int   `json:"canvas_row,omitempty"`
+	State           string `json:"state"`
 }
 
 type MSAApplyRequest struct {
@@ -479,8 +483,9 @@ func msaSequenceStateIndexes(sequences []MSASequenceState) (map[string]MSASequen
 }
 
 func msaSequenceStateForRecord(record InputRecord, byTaxon map[string]MSASequenceState, byName map[string]MSASequenceState) (MSASequenceState, bool) {
-	if seq, ok := byTaxon[strings.TrimSpace(record.TaxonID)]; ok {
-		return seq, true
+	if taxonID := strings.TrimSpace(record.TaxonID); taxonID != "" {
+		seq, ok := byTaxon[taxonID]
+		return seq, ok
 	}
 	if seq, ok := byName[jalviewRecordDisplayName(record)]; ok {
 		return seq, true
@@ -766,16 +771,12 @@ func (v *ViewerServer) handleMSAApplyPost(w http.ResponseWriter, r *http.Request
 	v.state.mu.RLock()
 	payload, _ := v.msaPayloadLocked(sessionID)
 	v.state.mu.RUnlock()
-	taxonByDisplayName := make(map[string]string, len(payload.Metadata.Records))
-	taxonByIndex := make(map[int]string, len(payload.Metadata.Records))
-	for index, record := range payload.Metadata.Records {
-		taxonID := strings.TrimSpace(record.TaxonID)
-		if taxonID == "" {
-			continue
-		}
-		taxonByIndex[index] = taxonID
-		if displayName := strings.TrimSpace(jalviewRecordDisplayName(record)); displayName != "" {
-			taxonByDisplayName[displayName] = taxonID
+	// TaxonID is the only stable identity. Names are user-editable and may be
+	// duplicated; Jalview indexes are transient after sorting/filtering.
+	recordByTaxonID := make(map[string]InputRecord, len(payload.Metadata.Records))
+	for _, record := range payload.Metadata.Records {
+		if taxonID := strings.TrimSpace(record.TaxonID); taxonID != "" {
+			recordByTaxonID[taxonID] = record
 		}
 	}
 	cleaned := make(map[string]string, len(req.Rows))
@@ -784,16 +785,19 @@ func (v *ViewerServer) handleMSAApplyPost(w http.ResponseWriter, r *http.Request
 	for _, row := range req.Rows {
 		taxonID := strings.TrimSpace(row.TaxonID)
 		state := normalizeMSASelectionState(row.State)
-		name := strings.TrimSpace(firstNonEmpty(row.DisplayName, row.Name))
-		if taxonID == "" && name != "" {
-			taxonID = taxonByDisplayName[name]
-		}
-		if taxonID == "" && row.Index != nil {
-			taxonID = taxonByIndex[*row.Index]
-		}
-		if taxonID == "" || state == "" {
+		record, knownTaxon := recordByTaxonID[taxonID]
+		if taxonID == "" || state == "" || (len(payload.Metadata.Records) > 0 && !knownTaxon) {
 			continue
 		}
+		// Selection API coordinates are one-based. Older already-open pages omit
+		// them, but supplied values must match this exact payload record.
+		if knownTaxon && row.CanvasItemIndex != nil && *row.CanvasItemIndex != record.CanvasItemIndex+1 {
+			continue
+		}
+		if knownTaxon && row.CanvasRow != nil && *row.CanvasRow != record.CanvasRow+1 {
+			continue
+		}
+		name := strings.TrimSpace(firstNonEmpty(row.DisplayName, row.Name))
 		if _, exists := cleaned[taxonID]; !exists {
 			cleanedOrder = append(cleanedOrder, taxonID)
 		}
@@ -833,13 +837,15 @@ func (v *ViewerServer) handleMSAApplyPost(w http.ResponseWriter, r *http.Request
 			edit := cleanedEdits[taxonID]
 			name := strings.TrimSpace(firstNonEmpty(edit.DisplayName, edit.Name, jalviewRecordDisplayName(record)))
 			cleanReq.Rows = append(cleanReq.Rows, MSAApplyRow{
-				TaxonID:     taxonID,
-				Name:        name,
-				DisplayName: name,
-				Description: edit.Description,
-				Sequence:    edit.Sequence,
-				Index:       &rowIndex,
-				State:       state,
+				TaxonID:         taxonID,
+				Name:            name,
+				DisplayName:     name,
+				Description:     edit.Description,
+				Sequence:        edit.Sequence,
+				Index:           &rowIndex,
+				CanvasItemIndex: intPointer(record.CanvasItemIndex),
+				CanvasRow:       intPointer(record.CanvasRow),
+				State:           state,
 			})
 		}
 	} else {
@@ -864,6 +870,8 @@ func (v *ViewerServer) handleMSAApplyPost(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
 }
+
+func intPointer(value int) *int { return &value }
 
 func (v *ViewerServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 	sessionID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/events/"), "/")
@@ -1262,17 +1270,26 @@ func normalizeMSASequencesForPayload(sequences []MSASequenceState, payload Viewe
 	out := make([]MSASequenceState, 0, len(payload.Metadata.Records))
 	for index, record := range payload.Metadata.Records {
 		taxonID := strings.TrimSpace(record.TaxonID)
-		if taxonID == "" {
-			continue
-		}
-		seq, ok := byTaxon[taxonID]
-		if !ok {
+		var (
+			seq MSASequenceState
+			ok  bool
+		)
+		if taxonID != "" {
+			// A payload taxon is an immutable row identity. In particular, after a
+			// selection-only refresh an omitted taxon must not donate its edited
+			// sequence to a remaining same-name row in another Canvas item.
+			seq, ok = byTaxon[taxonID]
+		} else {
+			// Name-only recovery is reserved for genuinely legacy payload records
+			// that never carried a taxon id.
 			seq, ok = byName[jalviewRecordDisplayName(record)]
 		}
 		if !ok {
 			continue
 		}
-		seq.TaxonID = taxonID
+		if taxonID != "" {
+			seq.TaxonID = taxonID
+		}
 		if strings.TrimSpace(seq.DisplayName) == "" {
 			seq.DisplayName = jalviewRecordDisplayName(record)
 		}
