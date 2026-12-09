@@ -96,9 +96,18 @@ foreach ($forbiddenConfig in @('max_fps = 120', 'alternate_buffer_wheel_scroll_s
     }
 }
 $weztermPath = Join-Path $bundleDir "wezterm.bin"
-$configProbeOutput = & $weztermPath --config-file $generatedConfigPath show-keys 2>&1
-if ($LASTEXITCODE -ne 0 -or ($configProbeOutput -join "`n") -match 'Configuration Error|not a valid Config field|deprecated') {
-    throw "Bundled WezTerm rejected generated config: $($configProbeOutput -join "`n")"
+$probeDir = Join-Path ([System.IO.Path]::GetTempPath()) ("phgo-wezterm-config-probe-" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $probeDir | Out-Null
+try {
+    $probeStdout = Join-Path $probeDir "stdout.txt"
+    $probeStderr = Join-Path $probeDir "stderr.txt"
+    $probeProcess = Start-Process -FilePath $weztermPath -ArgumentList @("--config-file", $generatedConfigPath, "show-keys") -RedirectStandardOutput $probeStdout -RedirectStandardError $probeStderr -PassThru -Wait -WindowStyle Hidden
+    $probeOutput = @((Get-Content -LiteralPath $probeStdout -Raw -ErrorAction SilentlyContinue), (Get-Content -LiteralPath $probeStderr -Raw -ErrorAction SilentlyContinue)) -join "`n"
+    if ($probeProcess.ExitCode -ne 0 -or $probeOutput -match 'Configuration Error|not a valid Config field|deprecated') {
+        throw "Bundled WezTerm rejected generated config (exit $($probeProcess.ExitCode)): $probeOutput"
+    }
+} finally {
+    Remove-Item -LiteralPath $probeDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 Remove-Item -LiteralPath (Join-Path $bundleDir "phytozome-go-window-icon.png") -Force -ErrorAction SilentlyContinue
 & (Join-Path $PSScriptRoot "update-windows-icon.ps1") -SmallSource "docs\logo3small.png" -LargeSource "docs\logo3large.png"
