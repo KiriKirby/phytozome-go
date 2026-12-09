@@ -27,6 +27,33 @@ const longName = 'A long feature label with many characters to check legend widt
   const selection = await (await page.request.get(url+'/selection')).json();
   assert.deepEqual(initial.sequences.map(s=>s.taxon_id),selection.rows.map(s=>s.taxon_id));
   await page.screenshot({path:path.join(output,'msa-page.png')});
+  // Exercise the actual Jalview painter, not just the shared colour helper.
+  // Export styles must agree cell-for-cell with native Colour Text, before
+  // and after saving built-in conditional/category palettes.
+  const paletteReport=async()=>page.evaluate(()=>{
+   const af=window.__PHGOMainAlignmentFrame,vp=af.viewport,al=vp.getAlignment$(),seq=al.getSequenceAt$I(0);
+   const hex=c=>'#'+[c.getRed$(),c.getGreen$(),c.getBlue$()].map(v=>v.toString(16).padStart(2,'0')).join('');
+   const renderer=Clazz.new_(Clazz.load('jalview.gui.SequenceRenderer').c$$jalview_api_AlignViewportI,[vp]);
+   const native=[];let colour;
+   renderer.allGroups=[];renderer.fm={charWidth$C:()=>vp.getCharWidth$()};
+   renderer.graphics={setColor$java_awt_Color:c=>{colour=c;},getColor$:()=>colour,drawString$S$I$I:s=>native.push({residue:s,fill:hex(colour)})};
+   renderer.drawText$jalview_datamodel_SequenceI$I$I$I(seq,0,seq.getLength$()-1,0);
+   const exported=Array.from({length:seq.getLength$()},(_,i)=>({residue:String(seq.getCharAt$I(i)),fill:window.PHGOJalviewBridge.testHooks.residueFormatStyle(vp,al,seq,i).textFill}));
+   return {native,exported,scheme:window.__PHGOJalviewBridgeAPI.collectMSAState('audit').colours};
+  });
+  for(const scheme of ['Clustal','Zappo']){
+   await page.evaluate(scheme=>{const af=window.__PHGOMainAlignmentFrame;af.changeColour_actionPerformed$S(scheme);af.viewport.setShowBoxes$Z(false);af.viewport.setShowColourText$Z(true);af.viewport.setRenderGaps$Z(true);af.alignPanel.paintAlignment$Z$Z(true,true);},scheme);
+   const before=await paletteReport();
+   assert.deepEqual(before.native,before.exported,scheme+' native/export colours');
+   assert.ok(new Set(before.native.map(c=>c.fill)).size>=4,scheme+' must retain distinct colour families');
+   await page.keyboard.press('Control+s');
+   await page.waitForFunction(async colours=>JSON.stringify((await (await fetch(location.pathname+'/state')).json()).colours)===JSON.stringify(colours),before.scheme);
+   await page.reload();await ready();
+   const after=await paletteReport();
+   assert.deepEqual(after,before,scheme+' palette and Format state survive Save/reopen');
+   console.log('PASS: '+scheme+' native painter/export styles and Save/reopen agree');
+  }
+  await page.screenshot({path:path.join(output,'msa-vivid-colour-text.png')});
   const seeded = await page.evaluate((longName)=>{
    const af=window.__PHGOMainAlignmentFrame, al=af.viewport.getAlignment$();
    const FC=Clazz.load('jalview.datamodel.SequenceFeature'), colour=Clazz.load('jalview.schemes.FeatureColour');
@@ -119,6 +146,15 @@ const longName = 'A long feature label with many characters to check legend widt
   page.once('dialog',d=>d.accept('Keyboard rename'));await page.keyboard.press('F2');
   assert.equal(await page.evaluate(()=>window.__PHGOJalviewBridgeAPI.collectMSAState('audit').sequences[0].display_name),'Keyboard rename');
   console.log('PASS: Space checkbox and F2 rename');
+  // A zero-row SwingJS table skips painting. Verify the current window's DOM
+  // is really empty, not just its model; reopening used to hide this failure.
+  await page.evaluate(()=>window.__PHGOMainAlignmentFrame.featureSettings_actionPerformed$java_awt_event_ActionEvent(null));
+  await page.waitForFunction(()=>window.__PHGOMainAlignmentFrame.featureSettings?.isShowing$());
+  await page.evaluate(longName=>window.__PHGOJalviewBridgeAPI.editFeatureType(window.__PHGOMainAlignmentFrame.featureSettings,longName,true),longName);
+  await page.waitForFunction(()=>{const s=window.__PHGOMainAlignmentFrame.featureSettings;return s.table.getRowCount$()===0&&s.table.getUI$().domNode.childElementCount===0;});
+  assert.equal(await page.evaluate(()=>window.__PHGOJalviewBridgeAPI.collectMSAState('audit').features.length),0);
+  await page.screenshot({path:path.join(output,'msa-feature-empty.png')});
+  console.log('PASS: deleting the final feature clears current table DOM and checkboxes');
   await page.evaluate(()=>window.__PHGOJalviewBridgeAPI.resetMSAState());await ready();
   const reset=await page.evaluate(()=>window.__PHGOJalviewBridgeAPI.collectMSAState('audit'));
   assert.equal(reset.features.length,0);assert.deepEqual(reset.sequences,initial.sequences);

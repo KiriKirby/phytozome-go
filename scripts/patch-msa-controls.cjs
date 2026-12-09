@@ -6,12 +6,20 @@ const files = [
   'jalview/jbgui/GAlignFrame.js', 'jalview/gui/PopupMenu.js',
   'jalview/gui/FeatureSettings.js', 'jalview/gui/SequenceRenderer.js', 'jalview/datamodel/Sequence.js',
   'jalview/gui/AlignFrame.js', 'jalview/gui/JalviewColourChooser.js',
+  'swingjs/plaf/JSTableUI.js',
   'core/corejvexamplefile.js', 'core/corejalview.js', 'core/core_jalview.js'
 ];
 for (const file of files) {
   const filename = path.join(root, file);
   const original = fs.readFileSync(filename, 'utf8');
   let text = original.replace(/\r\n/g, '\n');
+  // SwingJS can skip painting a zero-height table. Remove obsolete row DOM
+  // when its model changes, before that early return leaves ghost labels and
+  // checkboxes. This also covers deleting rows from other native MSA tables.
+  const tableModelChange = 'case "model":\nthis.currentRowMin=this.currentRowMax=-1;';
+  if (text.includes(tableModelChange) && !text.includes('phgoClearTableModelRows')) {
+    text = text.replace(tableModelChange, () => tableModelChange + '\n// phgoClearTableModelRows\nif (this.domNode) this.domNode.replaceChildren();\nthis.havePainted=false;');
+  }
   const copyIdentity = 'this.initSeqAndName$S$CA$I$I(seq.getName$(), oseq, seq.getStart$(), seq.getEnd$());';
   if (text.includes(copyIdentity) && !text.includes('this.phgoTaxonID=seq.phgoTaxonID')) {
     text = text.replace(copyIdentity, () => copyIdentity + '\nthis.name=seq.getName$();\nthis.phgoTaxonID=seq.phgoTaxonID || (seq.getDatasetSequence$() || {}).phgoTaxonID || "";');

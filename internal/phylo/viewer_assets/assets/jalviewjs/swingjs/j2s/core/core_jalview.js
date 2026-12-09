@@ -279088,6 +279088,9 @@ var prop=e.getPropertyName$();
 switch (prop) {
 case "model":
 this.currentRowMin=this.currentRowMax=-1;
+// phgoClearTableModelRows
+if (this.domNode) this.domNode.replaceChildren();
+this.havePainted=false;
 this.isLaidOut=false;
 this.setUIDisabled$Z(p$2.getHeaderUI.apply(this, []).setUIDisabled$Z(true));
 var sp=p$2.getScrollPane.apply(this, []);

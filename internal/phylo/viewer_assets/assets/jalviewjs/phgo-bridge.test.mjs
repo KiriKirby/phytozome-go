@@ -52,7 +52,7 @@ const styleFor = (viewportOptions, group = null) => {
   const style = styleFor({ boxes: false, text: true, colourText: true });
   assert.equal(style.showBoxes, false);
   assert.equal(style.showText, true);
-  assert.equal(style.textFill, "#ea0000");
+  assert.equal(style.textFill, "#b20000");
 }
 
 {
@@ -95,7 +95,16 @@ console.log("phgo bridge format tests passed");
   const converted=readable(hex);
   const rgb=[1,3,5].map(i=>linear(parseInt(converted.slice(i,i+2),16)/255));
   const contrast=1.05/(.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]+.05);
-  assert.ok(contrast>=4.5,`${hex} -> ${converted}: ${contrast}`);
+  assert.ok(contrast>=7,`${hex} -> ${converted}: ${contrast}`);
+ }
+ for(const hex of ['#ffffff','#eeeeee','#888888','#111111','#000000','#101820']) assert.equal(readable(hex),'#000000');
+ // Pastels used by built-in residue schemes must become vivid text, rather
+ // than an equally desaturated dark grey. Preserve channel order (hue family).
+ for(const hex of ['#ffafaf','#80a0f0','#c048c0','#80ff80','#80ffff','#f01505','#f09048','#ffff00']){
+  const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+  const output=[1,3,5].map(i=>parseInt(readable(hex).slice(i,i+2),16));
+  assert.ok((Math.max(...output)-Math.min(...output))/Math.max(...output)>=0.8,`${hex} must remain saturated`);
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++)if(rgb[i]>rgb[j])assert.ok(output[i]>=output[j]);
  }
 }
 

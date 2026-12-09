@@ -2183,18 +2183,27 @@
   // viewport's Format menu state. Keep this decision independent of the export
   // controls: Boxes controls fills, Text controls glyph visibility, and Colour
   // Text controls the glyph colour (with Jalview's darker-on-boxes contrast).
-  // WCAG 2.x relative luminance: small coloured text on white needs 4.5:1.
-  // Scale linear RGB towards black, retaining hue. Background palettes remain
-  // untouched; this conversion applies only to Colour Text without Boxes.
+  // Preserve Clustal/Zappo-style residue categories and hue, but remove the
+  // pastel white component intended for filled boxes. Aim above WCAG AA at
+  // 7:1 for the small alignment glyphs. Neutral/uncoloured and near-black
+  // entries reach pure black; the underlying scheme/box colours stay intact.
   const readableColourCache = new Map();
   function readableTextColour(hex) {
     if (readableColourCache.has(hex)) return readableColourCache.get(hex);
     const match = String(hex).match(/^#([0-9a-f]{6})$/i);
     if (!match) return hex;
     const rgb = [0, 2, 4].map((i) => Number.parseInt(match[1].slice(i, i + 2), 16) / 255);
-    const linear = rgb.map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    const high = Math.max(...rgb), low = Math.min(...rgb), chroma = high - low;
+    if (chroma <= 2 / 255 || high <= 32 / 255) {
+      readableColourCache.set(hex, "#000000");
+      return "#000000";
+    }
+    const saturation = Math.min(1, Math.max(0.8, chroma / high * 1.15 + 0.15));
+    const vivid = rgb.map(value => high * (1 - saturation + saturation * (value - low) / chroma));
+    const linear = vivid.map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
     const luminance = linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
-    const ratio = luminance > 0.175 ? 0.175 / luminance : 1;
+    // Leave headroom for 8-bit rounding at the 7:1 boundary (Y=0.1).
+    const ratio = luminance > 0.095 ? 0.095 / luminance : 1;
     const out = "#" + linear.map((v) => { v *= ratio; return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)).toString(16).padStart(2, "0"); }).join("");
     readableColourCache.set(hex, out);
     return out;
@@ -2763,6 +2772,7 @@
   function editFeatureType(settingsWindow, oldType, remove) {
     let newType = remove ? "" : window.prompt("Rename feature", oldType);
     if (newType == null || (!remove && !(newType = newType.trim())) || newType === oldType) return;
+    if (settingsWindow.table && settingsWindow.table.isEditing$()) settingsWindow.table.getCellEditor$().cancelCellEditing$();
     const frame = settingsWindow.af || mainAlignmentFrame(null);
     const renderer = featureRenderer(null, frame.alignPanel, true);
     const style = renderer && renderer.getFeatureStyle$S(oldType);
@@ -2783,7 +2793,13 @@
       if (style && !remove) renderer.setColour$S$jalview_api_FeatureColourI(newType, style);
       renderer.findAllFeatures$Z(true);
     }
+    settingsWindow.originalData = null;
     settingsWindow.discoverAllFeatureData$();
+    settingsWindow.table.clearSelection$();
+    settingsWindow.table.revalidate$();
+    settingsWindow.table.repaint$();
+    settingsWindow.revalidate$();
+    settingsWindow.repaint$();
     repaintRestoredMSA(frame);
   }
 

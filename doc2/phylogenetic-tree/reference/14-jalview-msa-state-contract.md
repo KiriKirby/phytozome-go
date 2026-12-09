@@ -77,11 +77,26 @@ order follows that list; transparency and group visibility are also saved.
 Restore discovers types first, then applies styles, preventing Jalview's initial
 discovery from overwriting restored colours.
 
-Colour Text without Boxes darkens palette colours in linear sRGB to provide
-at least 4.5:1 contrast against white, while displayed gaps are black. This
-conversion is derived at paint/export time; saved schemes and background-box
-colours remain intact. The same rule applies to sequence groups and export.
-Reference: [WCAG 2.2 contrast minimum](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html).
+Colour Text without Boxes raises saturation (at least 80% for chromatic
+entries), preserving the hue families and conditional rules of the original
+scheme, then darkens in linear sRGB to at least 7:1 contrast against white.
+Neutral/uncoloured entries, near-black colours and displayed gaps become pure
+black. This conversion is derived at paint/export time; saved schemes and
+background-box colours remain intact. The same rule applies to sequence groups,
+restored state, export preview and SVG/PNG/PDF. Converted colours are cached.
+The categories follow Jalview's
+[Clustal X](https://www.jalview.org/help/html/colourSchemes/clustal.html) and
+[Zappo](https://www.jalview.org/help/html/colourSchemes/zappo.html) palettes.
+The contrast target follows
+[WCAG 2.2 enhanced contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-enhanced.html);
+small anti-aliased alignment glyphs benefit from exceeding the minimum.
+
+Feature rename/delete cancels active cell editing and rebuilds the open table.
+SwingJS model replacement removes old row DOM before repaint: an empty table
+can have zero height and skip painting, so repaint alone cannot clear stale
+labels or checkboxes. Invalidate the obsolete Cancel backup after these edits.
+Regression coverage must delete the last feature without closing the window
+and assert both an empty model and an empty rendered table.
 
 Only the root desktop canvas and menu are hidden through exact DOM parent
 paths. Child-window canvases, feature-table controls and colour choosers remain
