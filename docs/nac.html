@@ -8,7 +8,7 @@
 <body bgcolor="#FFFFFF">
 
 <p>phytozome GO v20261209T121325Z</p>
-<p>Fix a Windows startup configuration error across bundled WezTerm versions. Generated config no longer sets alternate-screen wheel emulation fields whose availability differs between runtimes, and Windows packaging now parses the generated config with the exact bundled WezTerm executable before release.</p>
+<p>Fix a Windows startup configuration error across bundled WezTerm versions. Generated config leaves alternate-screen wheel behavior to the WezTerm default for compatibility. Windows packaging now validates config parsing using the same renamed executable and runtime files as the actual launcher.</p>
 <p>&nbsp;</p>
 <p>phytozome GO v20261209T112309Z</p>
 <p>Fix the Windows WezTerm startup configuration error by replacing the deprecated alternate-buffer wheel option. The release also validates the generated config against the current WezTerm setting and reuses the previously stable Windows runtime.</p>
