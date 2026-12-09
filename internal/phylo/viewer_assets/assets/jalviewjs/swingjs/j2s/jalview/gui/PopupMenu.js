@@ -336,7 +336,7 @@ this.b$['jalview.gui.PopupMenu'].hideSequences$Z.apply(this.b$['jalview.gui.Popu
 });
 })()
 ), Clazz.new_(P$.PopupMenu$6.$init$, [this, null])));
-this.add$javax_swing_JMenuItem(menuItem);
+// PHgo: hide sequences is intentionally unavailable.
 if (alignPanel.av.getSelectionGroup$() != null  && alignPanel.av.getSelectionGroup$().getSize$() > 1 ) {
 menuItem=Clazz.new_($I$(2).c$$S,[$I$(4).formatMessage$S$OA("label.represent_group_with", Clazz.array(java.lang.Object, -1, [seq.getName$()]))]);
 menuItem.addActionListener$java_awt_event_ActionListener(((P$.PopupMenu$7||
@@ -1026,7 +1026,7 @@ this.groupMenu.add$javax_swing_JMenuItem(this.sequenceSelDetails);
 this.add$javax_swing_JMenuItem(this.groupMenu);
 this.add$javax_swing_JMenuItem(this.sequenceMenu);
 if (this.sequence != null ) {
-this.add$javax_swing_JMenuItem(this.hideInsertions);
+// PHgo: hide insertions is intentionally unavailable.
 }this.sequenceMenu.add$javax_swing_JMenuItem(this.seqShowAnnotationsMenu);
 this.sequenceMenu.add$javax_swing_JMenuItem(this.seqHideAnnotationsMenu);
 this.sequenceMenu.add$javax_swing_JMenuItem(this.seqAddReferenceAnnotations);
@@ -1486,6 +1486,15 @@ Clazz.new_($I$(51).c$$jalview_gui_AlignmentPanel$java_util_List$java_util_List$Z
 }});
 
 Clazz.newMeth(C$, 'textColour_actionPerformed$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["textColour_actionPerformed$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 var sg=this.getGroup$();
 if (sg != null ) {
 Clazz.new_($I$(52)).chooseColour$jalview_gui_AlignmentPanel$jalview_datamodel_SequenceGroup(this.ap, sg);

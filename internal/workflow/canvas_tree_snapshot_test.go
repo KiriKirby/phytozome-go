@@ -302,7 +302,7 @@ func TestApplyCanvasCoordinateMetadataDoesNotMutateCanvasDisplayNameColumn(t *te
 	}
 }
 
-func TestSnapshotCanvasTreeStateUsesVisibleCanvasSortOrder(t *testing.T) {
+func TestSnapshotCanvasTreeStateUsesCanvasRowNumberOrder(t *testing.T) {
 	w := NewBlastWizard(nil)
 	now := time.Now()
 	panel := treePanelForSnapshotTest()
@@ -2156,6 +2156,24 @@ func TestApplyMSASelectionToCanvasStateRejectsConflictingPayloadCoordinates(t *t
 	}
 	if !state.Items[0].Selected[0] || !state.Items[1].Selected[0] {
 		t.Fatalf("conflicting Apply changed Canvas selection: %#v", state.Items)
+	}
+}
+
+func TestApplyMSASelectionRejectsReplacedCanvasRow(t *testing.T) {
+	w := NewBlastWizard(nil)
+	w.canvasTreeLastPlan = phylo.RunPlan{Records: []phylo.InputRecord{{
+		TaxonID: "old", CanvasItemIndex: 0, CanvasRow: 0, SourceType: string(model.CanvasKindFasta),
+		TableValues: map[string]string{"canvas_row_number": "7"},
+	}}}
+	state := canvasLaunchState{Items: []model.CanvasItem{{
+		Title: "same position", Selected: []bool{true},
+		Rows: []model.CanvasRow{{Kind: model.CanvasKindFasta, RowNumber: 8}},
+	}}}
+	if w.applyMSASelectionToCanvasState(&state, phylo.MSAApplyRequest{Rows: []phylo.MSAApplyRow{{TaxonID: "old", State: "red", DisplayName: "wrong row"}}}) {
+		t.Fatal("obsolete row identity must not mutate the replacement row")
+	}
+	if !state.Items[0].Selected[0] || state.Items[0].Rows[0].DisplayName != "" {
+		t.Fatal("replacement row was changed by stale MSA data")
 	}
 }
 

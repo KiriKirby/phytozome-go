@@ -197,3 +197,8 @@
   max-width: none;
   max-height: none;
 }
+/* Keep controls locked until the current render/export has completed. */
+.msaexpor-busy { position: fixed; inset: 0; z-index: 100000; background: #ffffffde; display: flex; align-items: center; justify-content: center; gap: 14px; cursor: progress; }
+.msaexpor-busy[hidden] { display: none; }
+.msaexpor-spinner { width: 26px; height: 26px; border: 3px solid #ddd; border-top-color: #0f6cbd; border-radius: 50%; animation: msaexpor-spin .8s linear infinite; }
+@keyframes msaexpor-spin { to { transform: rotate(360deg); } }

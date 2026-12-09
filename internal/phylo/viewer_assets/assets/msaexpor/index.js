@@ -293,6 +293,7 @@
   }
 
   function renderScene(model, settings, layout, bridge) {
+    if (bridge && typeof bridge.renderMSAExportSceneAsync === "function") return bridge.renderMSAExportSceneAsync(settings, layout);
     if (bridge && typeof bridge.renderMSAExportScene === "function") {
       return bridge.renderMSAExportScene(settings, layout);
     }
@@ -445,17 +446,23 @@
       readSettings();
       setDirty(true);
     }
-    function generateScene(overrides) {
+    async function generateScene(overrides) {
       readSettings();
       if (!state.model) throw new Error("MSA export data is still loading.");
       const renderSettings = overrides ? normalizeSettings(Object.assign({}, state.settings, overrides)) : state.settings;
       const layout = resolveLayout(renderSettings, state.model);
-      const scene = renderScene(state.model, renderSettings, layout, bridge);
+      const scene = await renderScene(state.model, renderSettings, layout, bridge);
       return { layout, scene };
     }
-    function refreshPreview() {
+    async function refreshPreview() {
+      if (state.rendering) return;
+      state.rendering = true;
+      exportButton.disabled = true;
+      const busy = host.querySelector('[data-role="busy"]');
+      if (busy) busy.hidden = false;
+      await new Promise((resolve) => window.requestAnimationFrame(() => window.setTimeout(resolve, 0)));
       try {
-        const { layout, scene } = generateScene({ scale: 1 });
+        const { layout, scene } = await generateScene({ scale: 1 });
         state.lastScene = scene;
         preview.innerHTML = scene.svg;
         const renderer = scene.source ? `, ${scene.source}` : "";
@@ -468,6 +475,10 @@
         status.textContent = error.message || String(error);
         status.dataset.kind = "error";
         setDirty(true);
+      } finally {
+        state.rendering = false;
+        exportButton.disabled = false;
+        if (busy) busy.hidden = true;
       }
     }
     syncFieldsFromSettings();
@@ -476,8 +487,10 @@
     form.addEventListener("change", markPreviewDirty);
     if (refresh) refresh.addEventListener("click", refreshPreview);
     exportButton.addEventListener("click", async () => {
-      if (exportButton.disabled) return;
+      if (exportButton.disabled || state.rendering) return;
+      state.rendering = true;
       exportButton.disabled = true;
+      const busy = host.querySelector('[data-role="busy"]');
       status.textContent = "Choose export location...";
       status.dataset.kind = "ok";
       try {
@@ -492,7 +505,9 @@
           return;
         }
         status.textContent = "Generating export...";
-        const { scene } = generateScene();
+        if (busy) busy.hidden = false;
+        await new Promise((resolve) => window.requestAnimationFrame(() => window.setTimeout(resolve, 0)));
+        const { scene } = await generateScene();
         state.lastScene = scene;
         await exportScene(scene, state.settings, baseName, target);
         status.textContent = "Export file written.";
@@ -501,7 +516,9 @@
         status.textContent = error.message || String(error);
         status.dataset.kind = "error";
       } finally {
+        if (busy) busy.hidden = true;
         exportButton.disabled = false;
+        state.rendering = false;
       }
     });
     host.querySelector("[data-action='cancel']").addEventListener("click", () => {
@@ -552,6 +569,7 @@
   function appShell() {
     return `
       <div class="msaexpor-app">
+        <div class="msaexpor-busy" data-role="busy" role="status" hidden><span class="msaexpor-spinner"></span><span>Rendering alignment...</span></div>
         <form class="msaexpor-settings">
           <section class="msaexpor-primary">
             <label>Format<select name="format"><option value="svg">SVG</option><option value="png">PNG</option><option value="pdf">PDF</option></select></label>
@@ -723,8 +741,8 @@
   function svgToPNGBlob(svg, width, height, scale) {
     const pixelWidth = Math.ceil(width * scale);
     const pixelHeight = Math.ceil(height * scale);
-    const maxPixels = 160000000;
-    if (pixelWidth * pixelHeight > maxPixels) {
+    const maxPixels = 32000000;
+    if (pixelWidth * pixelHeight > maxPixels || pixelWidth > 16384 || pixelHeight > 16384) {
       throw new Error(`PNG export is too large: ${pixelWidth} x ${pixelHeight} pixels.`);
     }
     return new Promise((resolve, reject) => {
@@ -741,6 +759,7 @@
           }
           ctx.drawImage(image, 0, 0, pixelWidth, pixelHeight);
           canvas.toBlob((blob) => {
+            canvas.width = canvas.height = 0;
             if (blob) {
               resolve(blob);
               return;

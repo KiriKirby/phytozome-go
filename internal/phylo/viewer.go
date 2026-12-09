@@ -63,7 +63,8 @@ type MSAApplyRow struct {
 }
 
 type MSAApplyRequest struct {
-	Rows []MSAApplyRow `json:"rows"`
+	Rows             []MSAApplyRow `json:"rows"`
+	PayloadUpdatedAt string        `json:"payload_updated_at,omitempty"`
 }
 
 type MSAApplyResponse struct {
@@ -377,6 +378,10 @@ func (v *ViewerServer) handleAlignedFASTAGet(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "aligned FASTA is unavailable for this session", http.StatusNotFound)
 		return
 	}
+	if _, err := orderMSAAlignedFASTA(payload); err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("ETag", strconv.FormatUint(seq, 10))
 	setViewerNoStoreHeaders(w)
@@ -388,6 +393,11 @@ func jalviewAlignedFASTA(payload ViewerPayload) string {
 }
 
 func jalviewAlignedFASTAWithState(payload ViewerPayload, state MSAState) string {
+	// Runtime aligners may reorder FASTA records. Display order belongs to
+	// Canvas metadata; never associate sequences with metadata by position.
+	if ordered, err := orderMSAAlignedFASTA(payload); err == nil {
+		payload.AlignedFASTA = ordered
+	}
 	if len(payload.Metadata.Records) == 0 || strings.TrimSpace(payload.AlignedFASTA) == "" {
 		return payload.AlignedFASTA
 	}
@@ -429,6 +439,48 @@ func jalviewAlignedFASTAWithState(payload ViewerPayload, state MSAState) string 
 		b.WriteString(eol)
 	}
 	return b.String()
+}
+
+// Join by the runtime taxon id and reject ambiguous/incomplete alignments rather
+// than silently dropping a sequence or substituting a same-name row. Builders
+// avoid quadratic concatenation for long wrapped FASTA records.
+func orderMSAAlignedFASTA(payload ViewerPayload) (string, error) {
+	if len(payload.Metadata.Records) == 0 {
+		return payload.AlignedFASTA, nil
+	}
+	aligned := make(map[string]*strings.Builder, len(payload.Metadata.Records))
+	var current *strings.Builder
+	for _, line := range strings.Split(payload.AlignedFASTA, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, ">") {
+			id := fastaHeaderID(strings.TrimPrefix(line, ">"))
+			if id == "" || aligned[id] != nil {
+				return "", fmt.Errorf("MSA alignment contains an empty or duplicate taxon id: %q", id)
+			}
+			current = &strings.Builder{}
+			aligned[id] = current
+		} else if current != nil {
+			current.WriteString(line)
+		}
+	}
+	var ordered strings.Builder
+	ordered.Grow(len(payload.AlignedFASTA))
+	seen := make(map[string]bool, len(payload.Metadata.Records))
+	for _, record := range payload.Metadata.Records {
+		id := record.TaxonID
+		sequence := aligned[id]
+		if seen[id] || sequence == nil || sequence.Len() == 0 {
+			return "", fmt.Errorf("MSA metadata/alignment taxon mismatch: %q", id)
+		}
+		seen[id] = true
+		ordered.WriteString(">" + id + "\n")
+		ordered.WriteString(sequence.String())
+		ordered.WriteByte('\n')
+	}
+	if len(seen) != len(aligned) {
+		return "", fmt.Errorf("MSA alignment contains taxa absent from metadata")
+	}
+	return ordered.String(), nil
 }
 
 func fastaHeaderID(header string) string {
@@ -555,6 +607,10 @@ func (v *ViewerServer) handlePayloadPut(w http.ResponseWriter, r *http.Request, 
 	}
 	v.state.mu.Lock()
 	v.state.payloads[sessionID] = payload
+	if r.URL.Query().Get("reset_msa") == "true" {
+		v.state.msaStates[sessionID] = MSAState{DefaultsReset: true}
+		delete(v.state.msaRows, sessionID)
+	}
 	v.normalizeMSAStateLocked(sessionID, payload)
 	v.state.seq++
 	v.state.sessions[sessionID] = v.state.seq
@@ -680,6 +736,25 @@ func (v *ViewerServer) handleMSAStatePut(w http.ResponseWriter, r *http.Request,
 		state.UpdatedAt = now
 	}
 	v.state.mu.Lock()
+	currentPayload, _ := v.msaPayloadLocked(sessionID)
+	if state.PayloadUpdatedAt != "" && state.PayloadUpdatedAt != currentPayload.UpdatedAt.Format(time.RFC3339Nano) {
+		v.state.mu.Unlock()
+		http.Error(w, "MSA has been refreshed; reload before saving.", http.StatusConflict)
+		return
+	}
+	if r.URL.Query().Get("reset") == "true" {
+		currentPayload.UpdatedAt = now
+		v.state.payloads[sessionID] = currentPayload
+		v.state.msaStates[sessionID] = MSAState{DefaultsReset: true}
+		delete(v.state.msaRows, sessionID)
+		v.normalizeMSAStateLocked(sessionID, currentPayload)
+		v.state.seq++
+		v.state.sessions[sessionID] = v.state.seq
+		v.state.broadcastLocked()
+		v.state.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if v.state.msaStates == nil {
 		v.state.msaStates = map[string]MSAState{}
 	}
@@ -771,6 +846,10 @@ func (v *ViewerServer) handleMSAApplyPost(w http.ResponseWriter, r *http.Request
 	v.state.mu.RLock()
 	payload, _ := v.msaPayloadLocked(sessionID)
 	v.state.mu.RUnlock()
+	if req.PayloadUpdatedAt != "" && req.PayloadUpdatedAt != payload.UpdatedAt.Format(time.RFC3339Nano) {
+		http.Error(w, "MSA has been refreshed; reload before applying.", http.StatusConflict)
+		return
+	}
 	// TaxonID is the only stable identity. Names are user-editable and may be
 	// duplicated; Jalview indexes are transient after sorting/filtering.
 	recordByTaxonID := make(map[string]InputRecord, len(payload.Metadata.Records))
@@ -811,6 +890,14 @@ func (v *ViewerServer) handleMSAApplyPost(w http.ResponseWriter, r *http.Request
 		cleanedEdits[taxonID] = row
 	}
 	v.state.mu.Lock()
+	// A refresh may have completed while this request was being validated.
+	// Never normalize the new session with the previous alignment's payload.
+	latestPayload, _ := v.msaPayloadLocked(sessionID)
+	if !latestPayload.UpdatedAt.Equal(payload.UpdatedAt) {
+		v.state.mu.Unlock()
+		http.Error(w, "MSA has been refreshed; reload before applying.", http.StatusConflict)
+		return
+	}
 	if v.state.msaRows == nil {
 		v.state.msaRows = map[string]map[string]string{}
 	}
@@ -825,7 +912,7 @@ func (v *ViewerServer) handleMSAApplyPost(w http.ResponseWriter, r *http.Request
 		http.Error(w, "MSA apply is unavailable for this viewer session", http.StatusServiceUnavailable)
 		return
 	}
-	cleanReq := MSAApplyRequest{Rows: make([]MSAApplyRow, 0, len(cleaned))}
+	cleanReq := MSAApplyRequest{Rows: make([]MSAApplyRow, 0, len(cleaned)), PayloadUpdatedAt: payload.UpdatedAt.Format(time.RFC3339Nano)}
 	if len(payload.Metadata.Records) > 0 {
 		for index, record := range payload.Metadata.Records {
 			taxonID := strings.TrimSpace(record.TaxonID)
@@ -991,6 +1078,7 @@ func (v *ViewerServer) normalizeMSAStateLocked(sessionID string, payload ViewerP
 		}
 		existing := cloneMSAState(v.state.msaStates[sessionID])
 		existing.SchemaVersion = 2
+		existing.PayloadUpdatedAt = payload.UpdatedAt.Format(time.RFC3339Nano)
 		existing.UpdatedAt = time.Now()
 		existing.Rows = stateRows
 		existing.Sequences = normalizeMSASequencesForPayload(existing.Sequences, payload)
@@ -1021,6 +1109,7 @@ func (v *ViewerServer) normalizeMSAStateLocked(sessionID string, payload ViewerP
 	}
 	existing := cloneMSAState(v.state.msaStates[sessionID])
 	existing.SchemaVersion = 2
+	existing.PayloadUpdatedAt = payload.UpdatedAt.Format(time.RFC3339Nano)
 	existing.UpdatedAt = time.Now()
 	existing.Rows = stateRows
 	existing.Sequences = normalizeMSASequencesForPayload(existing.Sequences, payload)
@@ -1180,8 +1269,12 @@ func cloneViewerStringMap(values map[string]string) map[string]string {
 
 func cloneMSAState(in MSAState) MSAState {
 	out := in
-	out.Rows = append([]MSASelectionRow(nil), in.Rows...)
-	out.Sequences = append([]MSASequenceState(nil), in.Sequences...)
+	if in.Rows != nil {
+		out.Rows = append([]MSASelectionRow{}, in.Rows...)
+	}
+	if in.Sequences != nil {
+		out.Sequences = append([]MSASequenceState{}, in.Sequences...)
+	}
 	out.ViewerState = cloneAnyMap(in.ViewerState)
 	out.Settings = cloneAnyMap(in.Settings)
 	out.Colours = cloneAnyMap(in.Colours)
@@ -1194,6 +1287,7 @@ func cloneMSAState(in MSAState) MSAState {
 
 func mergeMSAState(base MSAState, update MSAState) MSAState {
 	out := cloneMSAState(update)
+	out.DefaultsReset = base.DefaultsReset || update.DefaultsReset
 	if update.SchemaVersion != 0 {
 		out.SchemaVersion = update.SchemaVersion
 	}
@@ -1234,7 +1328,7 @@ func mergeMSAState(base MSAState, update MSAState) MSAState {
 }
 
 func normalizeMSASequencesForPayload(sequences []MSASequenceState, payload ViewerPayload) []MSASequenceState {
-	if len(sequences) == 0 {
+	if sequences == nil {
 		return nil
 	}
 	byTaxon := make(map[string]MSASequenceState, len(sequences))
@@ -1300,7 +1394,7 @@ func normalizeMSASequencesForPayload(sequences []MSASequenceState, payload Viewe
 }
 
 func cloneAnyMapSlice(in []map[string]any) []map[string]any {
-	if len(in) == 0 {
+	if in == nil {
 		return nil
 	}
 	out := make([]map[string]any, len(in))
@@ -1311,7 +1405,7 @@ func cloneAnyMapSlice(in []map[string]any) []map[string]any {
 }
 
 func cloneAnyMap(in map[string]any) map[string]any {
-	if len(in) == 0 {
+	if in == nil {
 		return nil
 	}
 	out := make(map[string]any, len(in))

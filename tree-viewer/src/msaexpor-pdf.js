@@ -1,11 +1,15 @@
 import { jsPDF } from 'jspdf';
 import 'svg2pdf.js';
+import { preserveUnicodePDFLabels, renderPDFScene } from './svg-pdf-text.js';
 
 async function exportPDFBlob({ svgString, width, height }) {
   const logicalWidth = Math.max(1, Number(width) || 1);
   const logicalHeight = Math.max(1, Number(height) || 1);
-  const mmWidth = logicalWidth * 0.264583;
-  const mmHeight = logicalHeight * 0.264583;
+  // PDF has a 14400-point page edge limit. Fit the entire scene, preserving
+  // its aspect ratio instead of allowing jsPDF to silently crop a long MSA.
+  const pageScale = Math.min(1, 19000 / Math.max(logicalWidth, logicalHeight));
+  const mmWidth = logicalWidth * 0.264583 * pageScale;
+  const mmHeight = logicalHeight * 0.264583 * pageScale;
   const doc = new jsPDF({
     orientation: logicalWidth >= logicalHeight ? 'l' : 'p',
     unit: 'mm',
@@ -31,7 +35,8 @@ async function exportPDFBlob({ svgString, width, height }) {
   document.body.appendChild(host);
   host.appendChild(svg);
   try {
-    await doc.svg(svg, { x: 0, y: 0, width: mmWidth, height: mmHeight });
+    await preserveUnicodePDFLabels(svg);
+    await renderPDFScene(doc, svg, { x: 0, y: 0, width: mmWidth, height: mmHeight });
   } finally {
     host.remove();
   }

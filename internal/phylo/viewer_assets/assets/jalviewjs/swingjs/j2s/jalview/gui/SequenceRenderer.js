@@ -112,7 +112,7 @@ continue;
 getboxColour=true;
 resBoxColour=this.resColourFinder.getBoxColour$jalview_renderer_ResidueShaderI$jalview_datamodel_SequenceI$I(currentSequenceGroup.getGroupColourScheme$(), seq, i);
 if (currentSequenceGroup.getColourText$()) {
-this.graphics.setColor$java_awt_Color(resBoxColour.darker$());
+this.graphics.setColor$java_awt_Color(currentSequenceGroup.getDisplayBoxes$() ? resBoxColour.darker$() : resBoxColour);
 }if (currentSequenceGroup.thresholdTextColour > 0) {
 if (resBoxColour.getRed$() + resBoxColour.getBlue$() + resBoxColour.getGreen$()  < currentSequenceGroup.thresholdTextColour) {
 this.graphics.setColor$java_awt_Color(currentSequenceGroup.textColour2);
@@ -138,7 +138,12 @@ resBoxColour=this.resColourFinder.getBoxColour$jalview_renderer_ResidueShaderI$j
 this.graphics.setColor$java_awt_Color(this.av.getTextColour2$());
 }}if (!isarep && this.av.getShowUnconserved$() ) {
 s=p$1.getDisplayChar$Z$I$C$C$jalview_datamodel_SequenceGroup.apply(this, [srep, i, s, ".", null]);
-}}charOffset=((this.av.getCharWidth$() - this.fm.charWidth$C(s))/2|0);
+}}
+var phgoReadableTextBridge=window.__PHGOJalviewBridgeAPI;
+var phgoColourText=currentSequenceGroup != null ? currentSequenceGroup.getColourText$() : this.av.getColourText$();
+var phgoBoxes=currentSequenceGroup != null ? currentSequenceGroup.getDisplayBoxes$() : this.av.getShowBoxes$();
+if (phgoColourText && !phgoBoxes && phgoReadableTextBridge) this.graphics.setColor$java_awt_Color(phgoReadableTextBridge.readableResidueColour(this.graphics.getColor$(),s,false));
+charOffset=((this.av.getCharWidth$() - this.fm.charWidth$C(s))/2|0);
 this.graphics.drawString$S$I$I(String.valueOf$C(s), charOffset + this.av.getCharWidth$() * (i - start), y1);
 }
 }});

@@ -52,7 +52,7 @@ const styleFor = (viewportOptions, group = null) => {
   const style = styleFor({ boxes: false, text: true, colourText: true });
   assert.equal(style.showBoxes, false);
   assert.equal(style.showText, true);
-  assert.equal(style.textFill, "#ff0000");
+  assert.equal(style.textFill, "#ea0000");
 }
 
 {
@@ -85,6 +85,19 @@ const styleFor = (viewportOptions, group = null) => {
 }
 
 console.log("phgo bridge format tests passed");
+
+{
+ const readable=context.window.PHGOJalviewBridge.testHooks.readableTextColour;
+ const linear=v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4;
+ // Sample the entire RGB cube, including pale, saturated and neutral colours.
+ for(let r=0;r<=255;r+=17) for(let g=0;g<=255;g+=17) for(let b=0;b<=255;b+=17){
+  const hex='#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join('');
+  const converted=readable(hex);
+  const rgb=[1,3,5].map(i=>linear(parseInt(converted.slice(i,i+2),16)/255));
+  const contrast=1.05/(.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]+.05);
+  assert.ok(contrast>=4.5,`${hex} -> ${converted}: ${contrast}`);
+ }
+}
 
 {
   const find = context.window.PHGOJalviewBridge.testHooks.findSequenceBySavedReference;

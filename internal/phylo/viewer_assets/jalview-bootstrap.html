@@ -8,6 +8,10 @@
       :root {
         color-scheme: light;
       }
+      #phgo-busy { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center; gap: 14px; background: #ffffffdb; color: #242424; font: 15px 'Segoe UI',sans-serif; cursor: progress; }
+      #phgo-busy[hidden] { display: none; }
+      .phgo-busy-spinner { width: 26px; height: 26px; border: 3px solid #d1d1d1; border-top-color: #0f6cbd; border-radius: 50%; animation: phgo-spin .8s linear infinite; }
+      @keyframes phgo-spin { to { transform: rotate(360deg); } }
 
       html,
       body {
@@ -110,16 +114,22 @@
         pointer-events: none !important;
       }
 
-      #jalview-desktop-div .phgo-root-desktop-frame [id*="_MenuBarUI"],
-      #jalview-desktop-div .phgo-root-desktop-frame [id*="_MenuBarUI"] * {
+      #jalview-desktop-div .phgo-root-desktop-frame > [id*="_RootPaneUI"] > [id*="_LayeredPaneUI"] > [id*="_LayeredPaneUI"] > [id*="_MenuBarUI"] {
         display: none !important;
         visibility: hidden !important;
         pointer-events: none !important;
       }
 
-      #jalview-desktop-div .phgo-root-desktop-frame canvas {
+      /* The root desktop canvas covers the separately embedded alignment.
+         Only this exact canvas is chrome; descendants belong to child dialogs. */
+      #jalview-desktop-div .phgo-root-desktop-frame > [id*="_RootPaneUI"] > [id*="_RootPaneUI"] > canvas {
         visibility: hidden !important;
         pointer-events: none !important;
+      }
+
+      #jalview-desktop-div .phgo-root-desktop-frame > [id*="_RootPaneUI"],
+      #jalview-desktop-div .phgo-root-desktop-frame > [id*="_RootPaneUI"] > [id*="_RootPaneUI"] {
+        background: transparent !important;
       }
 
       #jalview-desktop-div .phgo-root-desktop-frame .swingjs-window,

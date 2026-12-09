@@ -2100,7 +2100,7 @@ fileMenu.add$javax_swing_JMenuItem(this.outputTextboxMenu);
 if (!$I$(10).isJS$()) {
 fileMenu.add$javax_swing_JMenuItem(pageSetup);
 }
-fileMenu.add$javax_swing_JMenuItem(printMenuItem);
+// PHgo: printing is replaced by image export.
 fileMenu.addSeparator$();
 if ($I$(10).isJS$() && phgoExportImageMenuItem != null) {
 fileMenu.add$javax_swing_JMenuItem(phgoExportImageMenuItem);
@@ -2127,7 +2127,7 @@ phgoSave.addActionListener$java_awt_event_ActionListener({
 actionPerformed$: function(e) { this.actionPerformed$java_awt_event_ActionEvent(e); },
 actionPerformed$java_awt_event_ActionEvent: function(e) {
 var bridge=window.__PHGOJalviewBridgeAPI;
-if (bridge && bridge.saveMSAStateManual) bridge.saveMSAStateManual().catch(function(error){ if (bridge && bridge.debug) bridge.debug("msa-save-failed", { message: bridge.formatValue ? bridge.formatValue(error) : String(error) }); });
+if (bridge && bridge.saveMSAStateManual) bridge.runWindowOperation("Saving MSA...",function(){return bridge.saveMSAStateManual();}).catch(function(error){ if (bridge && bridge.debug) bridge.debug("msa-save-failed", { message: bridge.formatValue ? bridge.formatValue(error) : String(error) }); });
 }
 });
 var phgoApply=Clazz.new_($I$(2).c$$S,["Apply"]);
@@ -2135,10 +2135,16 @@ phgoApply.addActionListener$java_awt_event_ActionListener({
 actionPerformed$: function(e) { this.actionPerformed$java_awt_event_ActionEvent(e); },
 actionPerformed$java_awt_event_ActionEvent: function(e) {
 var bridge=window.__PHGOJalviewBridgeAPI;
-if (bridge && bridge.applyMSASelection) bridge.applyMSASelection().catch(function(error){ if (bridge && bridge.debug) bridge.debug("msa-apply-failed", { message: bridge.formatValue ? bridge.formatValue(error) : String(error) }); });
+if (bridge && bridge.applyMSASelection) bridge.runWindowOperation("Applying MSA...",function(){return bridge.applyMSASelection();}).catch(function(error){ if (bridge && bridge.debug) bridge.debug("msa-apply-failed", { message: bridge.formatValue ? bridge.formatValue(error) : String(error) }); });
 }
 });
 fileMenu.addSeparator$();
+var phgoReset=Clazz.new_($I$(2).c$$S,["Reset MSA"]);
+phgoReset.addActionListener$java_awt_event_ActionListener({
+actionPerformed$: function(e) { this.actionPerformed$java_awt_event_ActionEvent(e); },
+actionPerformed$java_awt_event_ActionEvent: function(e) { window.__PHGOJalviewBridgeAPI.resetMSAState(); }
+});
+fileMenu.add$javax_swing_JMenuItem(phgoReset);
 fileMenu.add$javax_swing_JMenuItem(phgoSave);
 fileMenu.add$javax_swing_JMenuItem(phgoApply);
 }
@@ -2557,6 +2563,15 @@ Clazz.newMeth(C$, 'annotationPanelMenuItem_actionPerformed$java_awt_event_Action
 });
 
 Clazz.newMeth(C$, 'overviewMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["overviewMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz.newMeth(C$, 'sortPairwiseMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
@@ -2572,9 +2587,27 @@ Clazz.newMeth(C$, 'sortGroupMenuItem_actionPerformed$java_awt_event_ActionEvent'
 });
 
 Clazz.newMeth(C$, 'removeRedundancyMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["removeRedundancyMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz.newMeth(C$, 'pairwiseAlignmentMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["pairwiseAlignmentMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz.newMeth(C$, 'neighbourTreeMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
@@ -2590,6 +2623,15 @@ Clazz.newMeth(C$, 'renderGapsMenuItem_actionPerformed$java_awt_event_ActionEvent
 });
 
 Clazz.newMeth(C$, 'findMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["findMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz.newMeth(C$, 'abovePIDThreshold_actionPerformed$Z', function (selected) {
@@ -2629,6 +2671,15 @@ Clazz.newMeth(C$, 'createPNG$java_io_File', function (f) {
 });
 
 Clazz.newMeth(C$, 'font_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["font_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz.newMeth(C$, 'seqLimit_actionPerformed$java_awt_event_ActionEvent', function (e) {
@@ -2683,6 +2734,15 @@ Clazz.newMeth(C$, 'showTranslation_actionPerformed$jalview_analysis_GeneticCodeI
 });
 
 Clazz.newMeth(C$, 'featureSettings_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["featureSettings_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz.newMeth(C$, 'fetchSequence_actionPerformed$', function () {
@@ -2692,9 +2752,27 @@ Clazz.newMeth(C$, 'smoothFont_actionPerformed$java_awt_event_ActionEvent', funct
 });
 
 Clazz.newMeth(C$, 'annotationColour_actionPerformed$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["annotationColour_actionPerformed$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz.newMeth(C$, 'annotationColumn_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["annotationColumn_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz.newMeth(C$, 'associatedData_actionPerformed$java_awt_event_ActionEvent', function (e) {
@@ -2753,6 +2831,15 @@ Clazz.newMeth(C$, 'newView_actionPerformed$java_awt_event_ActionEvent', function
 });
 
 Clazz.newMeth(C$, 'textColour_actionPerformed$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["textColour_actionPerformed$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz.newMeth(C$, 'idRightAlign_actionPerformed$java_awt_event_ActionEvent', function (e) {
@@ -2771,6 +2858,15 @@ Clazz.newMeth(C$, 'pageSetup_actionPerformed$java_awt_event_ActionEvent', functi
 });
 
 Clazz.newMeth(C$, 'alignmentProperties$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["alignmentProperties$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz.newMeth(C$, 'expand_newalign$java_awt_event_ActionEvent', function (e) {

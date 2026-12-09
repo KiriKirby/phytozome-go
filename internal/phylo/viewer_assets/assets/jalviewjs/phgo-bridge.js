@@ -647,7 +647,7 @@
     const alignment = mainAlignment(frame);
     if (!alignment) return [];
     const raw = callValue(alignment, ["getSequences$"]);
-    const fromList = javaListToArray(raw, 5000);
+    const fromList = javaListToArray(raw, Number.MAX_SAFE_INTEGER);
     if (fromList.length > 0) return fromList;
     const height = Number(primitiveValue(callValue(alignment, ["getHeight$"]))) || 0;
     const out = [];
@@ -666,7 +666,7 @@
 
   function sequenceTaxonID(seq) {
     if (!seq) return "";
-    return String(seq.phgoTaxonID || "").trim();
+    return String(seq.phgoTaxonID || (callValue(seq, ["getDatasetSequence$"]) || {}).phgoTaxonID || "").trim();
   }
 
   function sequenceDescription(seq) {
@@ -719,6 +719,34 @@
     return settings;
   }
 
+  function restoreFeatureStyles(frame, state) {
+    const saved = state && state.colours || {};
+    const renderer = featureRenderer(null, frame.alignPanel, true);
+    const featureColour = clazzClass("jalview.schemes.FeatureColour");
+    if (!renderer || !featureColour || !Array.isArray(saved.feature_styles)) return;
+    // Discover features first: otherwise Jalview replaces restored styles with
+    // generated type colours on its first paint.
+    if (typeof renderer.findAllFeatures$Z === "function") renderer.findAllFeatures$Z(true);
+    const order = [];
+    const displayed = callValue(mainViewport(frame), ["getFeaturesDisplayed$"]);
+    if (displayed && typeof displayed.clear$ === "function") displayed.clear$();
+    for (const entry of saved.feature_styles) {
+      try {
+        const style = featureColour.parseJalviewFeatureColour$S(String(entry.descriptor));
+        renderer.setColour$S$jalview_api_FeatureColourI(String(entry.type), style);
+        order.push(String(entry.type));
+        if (entry.shown && displayed && typeof displayed.setVisible$S === "function") displayed.setVisible$S(String(entry.type));
+      } catch (error) { debug("feature-style-restore-failed", { type: entry.type, message: formatValue(error) }); }
+    }
+    if (order.length) renderer.renderOrder = order;
+    if (Number.isFinite(Number(saved.feature_transparency)) && typeof renderer.setTransparency$F === "function") renderer.setTransparency$F(Number(saved.feature_transparency));
+    for (const [name, value] of Object.entries(saved.feature_groups || {})) {
+      if (typeof renderer.setGroupVisibility$S$Z === "function") renderer.setGroupVisibility$S$Z(name, !!value);
+      else if (renderer.featureGroups && renderer.featureGroups.put$TK$TV) renderer.featureGroups.put$TK$TV(name, window.Boolean && window.Boolean.valueOf$Z ? window.Boolean.valueOf$Z(!!value) : value);
+    }
+    repaintRestoredMSA(frame);
+  }
+
   function collectMSAColours(frame) {
     const viewport = mainViewport(frame);
     if (!viewport) return {};
@@ -728,6 +756,17 @@
     const scheme = currentColourSchemeState(frame, viewport);
     colours.scheme = scheme;
     colours.colour_scheme_name = scheme.display_name || stableColourSchemeName(scheme.name);
+    const renderer = featureRenderer(null, frame.alignPanel, true);
+    if (renderer) {
+      colours.feature_styles = javaListToArray(callValue(renderer, ["getRenderOrder$"]), Number.MAX_SAFE_INTEGER).map((type) => {
+        type = String(type);
+        const style = renderer.getFeatureStyle$S(type);
+        const descriptor = style && typeof style.toJalviewFormat$S === "function" ? String(style.toJalviewFormat$S(type)).split("\t").slice(1).join("\t") : "";
+        return { type, descriptor, shown: typeof renderer.showFeatureOfType$S === "function" ? !!renderer.showFeatureOfType$S(type) : true };
+      });
+      colours.feature_transparency = callValue(renderer, ["getTransparency$"]);
+      colours.feature_groups = javaMapToObject(renderer.featureGroups, Number.MAX_SAFE_INTEGER);
+    }
     return colours;
   }
 
@@ -747,9 +786,8 @@
       setHexIfPresent(out, "outline_colour", callValue(group, ["getOutlineColour$"]));
       setHexIfPresent(out, "text_colour", callValue(group, ["getTextColour$"]));
       setHexIfPresent(out, "id_colour", callValue(group, ["getIdColour$"]));
-      const sequences = javaListToArray(callValue(group, ["getSequences$"]), 500)
-        .map(sequenceName)
-        .filter(Boolean);
+      const sequences = javaListToArray(callValue(group, ["getSequences$"]), Number.MAX_SAFE_INTEGER)
+        .map((seq) => ({ taxon_id: sequenceTaxonID(seq), display_name: sequenceName(seq) }));
       if (sequences.length > 0) out.sequences = sequences;
       return out;
     });
@@ -768,7 +806,8 @@
       const sequenceRef = callValue(annotation, ["getSequenceRef$"]);
       const name = sequenceName(sequenceRef);
       if (name) out.sequence = name;
-      const cells = javaListToArray(annotation && annotation.annotations, 20000).map((cell, column) => {
+      if (sequenceTaxonID(sequenceRef)) out.taxon_id = sequenceTaxonID(sequenceRef);
+      const cells = javaListToArray(annotation && annotation.annotations, Number.MAX_SAFE_INTEGER).map((cell, column) => {
         if (!cell) return null;
         const item = { column };
         setIfPresent(item, "display", cell.displayCharacter);
@@ -789,7 +828,7 @@
 
   function featureListForSequence(seq) {
     const direct = callValue(seq, ["getSequenceFeatures$"]);
-    const fromDirect = javaListToArray(direct, 20000);
+    const fromDirect = javaListToArray(direct, Number.MAX_SAFE_INTEGER);
     if (fromDirect.length > 0) return fromDirect;
     const featureStore = callValue(seq, ["getFeatures$"]);
     let allFeatures = null;
@@ -800,7 +839,7 @@
     } catch (_error) {
       allFeatures = null;
     }
-    return javaListToArray(allFeatures, 20000);
+    return javaListToArray(allFeatures, Number.MAX_SAFE_INTEGER);
   }
 
   function collectFeatureDetails(feature) {
@@ -851,12 +890,12 @@
   function collectMSAFeatures(frame) {
     const out = [];
     const sequences = alignmentSequences(frame);
-    for (let index = 0; index < sequences.length && out.length < 20000; index += 1) {
+    for (let index = 0; index < sequences.length; index += 1) {
       const seq = sequences[index];
       const name = sequenceName(seq);
       const entry = selectionEntryForSequence(sequenceTaxonID(seq), name, index);
       const features = featureListForSequence(seq);
-      for (let featureIndex = 0; featureIndex < features.length && out.length < 20000; featureIndex += 1) {
+      for (let featureIndex = 0; featureIndex < features.length; featureIndex += 1) {
         const feature = collectFeatureDetails(features[featureIndex]);
         feature.sequence_index = index;
         feature.feature_index = featureIndex;
@@ -873,6 +912,7 @@
     const full = !options || options.full !== false;
     const state = {
       schema_version: 2,
+      payload_updated_at: String((window.__PHGOJalviewState || {}).payloadUpdatedAt || ""),
       updated_at: new Date().toISOString(),
       rows: collectSelectionRows(),
       viewer_state: {
@@ -1172,8 +1212,8 @@
         const textColour = hexToAwtColor(item.text_colour);
         if (textColour && typeof group.setTextColour$java_awt_Color === "function") group.setTextColour$java_awt_Color(textColour);
         const names = Array.isArray(item.sequences) ? item.sequences : [];
-        for (const name of names) {
-          const seq = findSequenceBySavedReference(frame, { display_name: name, name });
+        for (const ref of names) {
+          const seq = findSequenceBySavedReference(frame, typeof ref === "string" ? { display_name: ref, name: ref } : ref);
           if (seq && typeof group.addSequence$jalview_datamodel_SequenceI$Z === "function") {
             group.addSequence$jalview_datamodel_SequenceI$Z(seq, false);
           }
@@ -1432,6 +1472,7 @@
       applySavedMSAAnnotations(frame, state) +
       applySavedMSAFeatures(frame, state) +
       applySavedMSAGroups(frame, state);
+    restoreFeatureStyles(frame, state);
     if (durableCount > 0 && applied === 0) return false;
     window.__PHGOMSAStateRestoreSignature = signature;
     if (applied > 0) {
@@ -1464,6 +1505,7 @@
         await putJSON(`/sessions/${encodeURIComponent(session)}/msa/state`, collectMSAState(trigger, { full }), options);
       } catch (error) {
         debug("msa-state-save-failed", { trigger, message: formatValue(error) });
+        throw error;
       }
     });
     msaStateSaveChain = saveTask;
@@ -1479,7 +1521,7 @@
     if (msaStateSaveTimer) window.clearTimeout(msaStateSaveTimer);
     msaStateSaveTimer = window.setTimeout(() => {
       msaStateSaveTimer = 0;
-      saveMSAStateNow(trigger || "debounced", undefined, fullState);
+      saveMSAStateNow(trigger || "debounced", undefined, fullState).catch(() => undefined);
     }, Number.isFinite(delay) ? delay : 900);
   }
 
@@ -1569,7 +1611,7 @@
       await fetchJSON(`/sessions/${encodeURIComponent(session)}/msa/apply`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows })
+        body: JSON.stringify({ rows, payload_updated_at: String((window.__PHGOJalviewState || {}).payloadUpdatedAt || "") })
       });
       window.location.replace(`/sessions/${encodeURIComponent(session)}/msa`);
     } catch (error) {
@@ -1928,7 +1970,7 @@
     if (!features.length) return [];
     let order = null;
     try {
-      order = javaListToArray(callValue(renderer, ["getRenderOrder$"]), 5000);
+      order = javaListToArray(callValue(renderer, ["getRenderOrder$"]), Number.MAX_SAFE_INTEGER);
     } catch (_error) {
       order = null;
     }
@@ -1995,6 +2037,30 @@
     }
   }
 
+  function exportFeatureColourResolver(seqCanvas, alignPanel, seq, settings) {
+    if (!settings.showFeatures) return () => [];
+    const renderer = featureRenderer(seqCanvas, alignPanel, true);
+    const order = new Map(javaListToArray(callValue(renderer, ["getRenderOrder$"]), Number.MAX_SAFE_INTEGER).map((type, i) => [String(type), i]));
+    const spans = featureListForSequence(seq).map((feature, index) => {
+      const paint = visibleFeaturePaint(renderer, feature);
+      const span = paint && featureAlignmentSpan(seq, feature);
+      return span && { ...span, ...paint, index, rank: order.get(paint.name) ?? Number.MAX_SAFE_INTEGER };
+    }).filter(Boolean).sort((a, b) => a.start - b.start || a.rank - b.rank || a.index - b.index);
+    let cursor = 0;
+    let active = [];
+    let colours = [];
+    return (column, residue) => {
+      let changed = false;
+      if (active.some((span) => span.end < column)) { active = active.filter((span) => span.end >= column); changed = true; }
+      while (cursor < spans.length && spans[cursor].start <= column) {
+        const span = spans[cursor++];
+        if (span.end >= column) { active.push(span); changed = true; }
+      }
+      if (changed) colours = active.sort((a, b) => a.rank - b.rank || a.index - b.index).map((span) => span.colour);
+      return /[-.\s]/.test(residue) ? [] : colours;
+    };
+  }
+
   function featureAlignmentSpan(seq, feature) {
     const begin = Number(primitiveValue(callValue(feature, ["getBegin$"])));
     const end = Number(primitiveValue(callValue(feature, ["getEnd$"])));
@@ -2013,7 +2079,7 @@
     if (!exportSettings.showFeatures) return [];
     const renderer = featureRenderer(seqCanvas, alignPanel, true);
     if (!renderer) return [];
-    const order = javaListToArray(callValue(renderer, ["getRenderOrder$"]), 5000).map(String);
+    const order = javaListToArray(callValue(renderer, ["getRenderOrder$"]), Number.MAX_SAFE_INTEGER).map(String);
     const rank = new Map(order.map((type, index) => [type, index]));
     const seen = new Set();
     const entries = [];
@@ -2078,7 +2144,7 @@
     } catch (_error) {
       return null;
     }
-    const groups = javaListToArray(rawGroups, 5000);
+    const groups = javaListToArray(rawGroups, Number.MAX_SAFE_INTEGER);
     for (const group of groups) {
       const start = Number(primitiveValue(callValue(group, ["getStartRes$"])));
       const end = Number(primitiveValue(callValue(group, ["getEndRes$"])));
@@ -2117,6 +2183,29 @@
   // viewport's Format menu state. Keep this decision independent of the export
   // controls: Boxes controls fills, Text controls glyph visibility, and Colour
   // Text controls the glyph colour (with Jalview's darker-on-boxes contrast).
+  // WCAG 2.x relative luminance: small coloured text on white needs 4.5:1.
+  // Scale linear RGB towards black, retaining hue. Background palettes remain
+  // untouched; this conversion applies only to Colour Text without Boxes.
+  const readableColourCache = new Map();
+  function readableTextColour(hex) {
+    if (readableColourCache.has(hex)) return readableColourCache.get(hex);
+    const match = String(hex).match(/^#([0-9a-f]{6})$/i);
+    if (!match) return hex;
+    const rgb = [0, 2, 4].map((i) => Number.parseInt(match[1].slice(i, i + 2), 16) / 255);
+    const linear = rgb.map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    const luminance = linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+    const ratio = luminance > 0.175 ? 0.175 / luminance : 1;
+    const out = "#" + linear.map((v) => { v *= ratio; return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)).toString(16).padStart(2, "0"); }).join("");
+    readableColourCache.set(hex, out);
+    return out;
+  }
+
+  function readableResidueColour(color, residue, boxes) {
+    if (boxes) return color;
+    const hex = /[-.\s]/.test(String(residue)) ? "#000000" : readableTextColour(javaColorToHex(color, "#111111"));
+    return hexToAwtColor(hex) || color;
+  }
+
   function residueFormatStyle(viewport, alignment, seq, column) {
     const group = sequenceGroupAt(alignment, seq, column);
     const hasGroup = !!group;
@@ -2136,9 +2225,10 @@
       ? javaColorToHex(callValue(group, ["getTextColour$"]), viewportTextColour(viewport))
       : viewportTextColour(viewport);
     const schemeColour = residueShaderColour(shader, seq, column);
-    const textFill = colourText && schemeColour
+    let textFill = colourText && schemeColour
       ? (showBoxes ? darkerColourHex(schemeColour, defaultText) : javaColorToHex(schemeColour, defaultText))
       : defaultText;
+    if (colourText && !showBoxes) textFill = /[-.\s]/.test(sequenceCharAt(seq, column)) ? "#000000" : readableTextColour(textFill);
     return { showBoxes, showText, textFill };
   }
 
@@ -2169,7 +2259,10 @@
       const rawSize = Number(primitiveValue(callValue(font, ["getSize$"])));
       const rawFamily = String(primitiveValue(callValue(font, ["getFamily$", "getName$"])) || "").trim();
       if (Number.isFinite(rawSize) && rawSize > 0) size = rawSize;
-      if (rawFamily) family = `${rawFamily}, Consolas, 'Courier New', monospace`;
+      if (/^sansserif$/i.test(rawFamily)) family = 'Arial, sans-serif';
+      else if (/^serif$/i.test(rawFamily)) family = 'Times New Roman, serif';
+      else if (/^(monospaced|dialoginput)$/i.test(rawFamily)) family = "Consolas, 'Courier New', monospace";
+      else if (rawFamily) family = `${rawFamily}, Consolas, 'Courier New', monospace`;
     } catch (_error) {
       // Defaults are fine.
     }
@@ -2214,12 +2307,12 @@
     } catch (_error) {
       // Fall through to sequence list.
     }
-    const sequences = javaListToArray(callValue(group, ["getSequences$"]), 5000);
+    const sequences = javaListToArray(callValue(group, ["getSequences$"]), Number.MAX_SAFE_INTEGER);
     return sequences.some((candidate) => candidate === seq);
   }
 
   function addGroupOutlines(parts, alignment, indexes, start, endExclusive, gridX, rowStartY, charWidth, charHeight) {
-    const groups = javaListToArray(callValue(alignment, ["getGroups$"]), 5000);
+    const groups = javaListToArray(callValue(alignment, ["getGroups$"]), Number.MAX_SAFE_INTEGER);
     if (!groups.length) return;
     for (const group of groups) {
       const startRes = Number(primitiveValue(callValue(group, ["getStartRes$"])));
@@ -2241,6 +2334,26 @@
   }
 
   function renderMSAExportScene(settings, layout) {
+    const steps = msaExportSceneSteps(settings, layout);
+    let next;
+    do { next = steps.next(); } while (!next.done);
+    return next.value;
+  }
+
+  async function renderMSAExportSceneAsync(settings, layout) {
+    const steps = msaExportSceneSteps(settings, layout);
+    let deadline = performance.now() + 8;
+    let next;
+    while (!(next = steps.next()).done) {
+      if (performance.now() >= deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, 0));
+        deadline = performance.now() + 8;
+      }
+    }
+    return next.value;
+  }
+
+  function* msaExportSceneSteps(settings, layout) {
     const frame = mainAlignmentFrame(null);
     const alignPanel = frame && frame.alignPanel;
     const viewport = mainViewport(frame);
@@ -2265,46 +2378,23 @@
     if (renderedBlocks.length === 0) {
       throw new Error("No renderable MSA rows in the export layout.");
     }
-    const charWidthBefore = Number(primitiveValue(callValue(viewport, ["getCharWidth$"]))) || exportSettings.cellWidth;
-    const charHeightBefore = Number(primitiveValue(callValue(viewport, ["getCharHeight$"]))) || exportSettings.cellHeight;
-    try {
-      if (typeof viewport.setCharWidth$I === "function") viewport.setCharWidth$I(exportSettings.cellWidth);
-      if (typeof viewport.setCharHeight$I === "function") viewport.setCharHeight$I(exportSettings.cellHeight);
-    } catch (error) {
-      debug("msaexpor-char-size-failed", { message: formatValue(error) });
-    }
-    const charWidth = Number(primitiveValue(callValue(viewport, ["getCharWidth$"]))) || exportSettings.cellWidth;
-    const charHeight = Number(primitiveValue(callValue(viewport, ["getCharHeight$"]))) || exportSettings.cellHeight;
+    const charWidth = exportSettings.cellWidth;
+    const charHeight = exportSettings.cellHeight;
     const topNumberHeight = exportSettings.showAlignmentColumnNumbers ? Math.max(18, charHeight + 7) : 4;
     const blockGap = 12;
     const margin = 14;
     const rightNumberWidth = exportSettings.showRightResidueNumbers ? 52 : 0;
-    const imageClass = clazzClass("java.awt.image.BufferedImage");
-    let scratch = null;
-    let scratchGraphics = null;
-    let fontMetrics = null;
-    if (imageClass) {
-      try {
-        scratch = clazzNew(imageClass.c$$I$I$I, [16, 16, 1]);
-        scratchGraphics = scratch && scratch.getGraphics$();
-        if (scratchGraphics) {
-          scratchGraphics.setFont$java_awt_Font(viewport.getFont$());
-          fontMetrics = scratchGraphics.getFontMetrics$();
-        }
-      } catch (_error) {
-        fontMetrics = null;
-      } finally {
-        if (scratchGraphics && typeof scratchGraphics.dispose$ === "function") {
-          try { scratchGraphics.dispose$(); } catch (_error) {}
-        }
-      }
-    }
+    const measureCanvas = document.createElement("canvas");
+    const measureContext = measureCanvas.getContext("2d");
+    const measureFont = viewportFontSpec(viewport);
+    if (measureContext) measureContext.font = `${measureFont.size}px ${measureFont.family}`;
+    const measureText = (text) => measureContext ? measureContext.measureText(String(text)).width : String(text).length * measureFont.size;
     let maxLabelTextWidth = 72;
     for (const entry of renderedBlocks) {
       for (const index of entry.indexes) {
         const seq = alignment.getSequenceAt$I(index);
         const label = exportRowLabel(seq, index, exportSettings);
-        const measured = fontMetrics && typeof fontMetrics.stringWidth$S === "function" ? fontMetrics.stringWidth$S(label) : label.length * 7;
+        const measured = measureText(label);
         maxLabelTextWidth = Math.max(maxLabelTextWidth, measured);
       }
     }
@@ -2314,16 +2404,14 @@
     const gridWidth = maxBlockColumns * charWidth;
     const msaWidth = Math.ceil(margin * 2 + leftLabelWidth + gridWidth + rightNumberWidth);
     const featureLegendEntries = collectFeatureLegendEntries(seqCanvas, alignPanel, alignment, renderedBlocks, exportSettings);
-    const measureLegendText = (text) => fontMetrics && typeof fontMetrics.stringWidth$S === "function" ? fontMetrics.stringWidth$S(text) : String(text).length * 7;
-    const featureLegend = layoutFeatureLegend(featureLegendEntries, msaWidth - margin * 2, measureLegendText, viewportFontSpec(viewport).size);
+    // Measure with the same CSS font used by SVG, not Swing's AWT metrics,
+    // which drift further from browser glyph widths as labels get longer.
+    const featureLegend = layoutFeatureLegend(featureLegendEntries, msaWidth - margin * 2, measureText, measureFont.size);
     const width = Math.max(msaWidth, Math.ceil(margin * 2 + featureLegend.width));
     const featureLegendGap = featureLegend.height > 0 ? 14 : 0;
     const height = Math.ceil(margin * 2 + renderedBlocks.reduce((sum, entry) => {
       return sum + topNumberHeight + entry.indexes.length * charHeight + blockGap;
     }, 0) - blockGap + featureLegendGap + featureLegend.height);
-    const bridge = window.__PHGOJalviewBridgeAPI || {};
-    const previousExportSettings = bridge.__msaexporRenderSettings;
-    const previousExportActive = window.__PHGO_MSAEXPOR_RENDER_ACTIVE__;
     const font = viewportFontSpec(viewport);
     const textFill = viewportTextColour(viewport);
     const renderGaps = primitiveValue(callValue(viewport, ["isRenderGaps$"])) !== false;
@@ -2331,9 +2419,7 @@
       `<svg xmlns="http://www.w3.org/2000/svg" width="${numberAttr(width)}" height="${numberAttr(height)}" viewBox="0 0 ${numberAttr(width)} ${numberAttr(height)}" data-msaexpor="1" data-msaexpor-renderer="jalview-vector">`,
       `<g font-family="${escapeXML(font.family)}" font-size="${numberAttr(font.size)}" dominant-baseline="alphabetic" letter-spacing="0">`
     ];
-    try {
-      bridge.__msaexporRenderSettings = exportSettings;
-      window.__PHGO_MSAEXPOR_RENDER_ACTIVE__ = true;
+    {
       let y = margin;
       for (const entry of renderedBlocks) {
         const block = entry.block;
@@ -2354,13 +2440,16 @@
         }
         const rowStartY = y + topNumberHeight;
         for (let rowIndex = 0; rowIndex < indexes.length; rowIndex += 1) {
+          yield;
           const seqIndex = indexes[rowIndex];
           const rowY = rowStartY + rowIndex * charHeight;
           const seq = alignment.getSequenceAt$I(seqIndex);
+          const rowFeatureColours = exportFeatureColourResolver(seqCanvas, alignPanel, seq, exportSettings);
           const label = exportRowLabel(seq, seqIndex, exportSettings);
           const baseline = rowY + charHeight - Math.max(2, Math.floor(charHeight / 5));
           addSVGText(parts, label, margin, baseline, { fill: textFill, className: "msaexpor-row-label" });
           for (let col = start; col < endExclusive; col += 1) {
+            if ((col - start) % 512 === 0) yield;
             const ch = sequenceCharAt(seq, col);
             if (!ch) continue;
             const cellX = gridX + (col - start) * charWidth;
@@ -2369,7 +2458,7 @@
             if (format.showBoxes && colorIsVisibleCellFill(fill)) {
               addSVGRect(parts, cellX, rowY, charWidth, charHeight, { fill });
             }
-            const featureColours = featureCellColours(seqCanvas, alignPanel, seq, col, exportSettings);
+            const featureColours = rowFeatureColours(col, ch);
             for (const featureFill of featureColours) {
               addSVGRect(parts, cellX, rowY, charWidth, charHeight, { fill: featureFill });
             }
@@ -2412,19 +2501,6 @@
             className: "msaexpor-feature-legend-label"
           });
         }
-      }
-    } finally {
-      bridge.__msaexporRenderSettings = previousExportSettings;
-      if (typeof previousExportActive !== "undefined") {
-        window.__PHGO_MSAEXPOR_RENDER_ACTIVE__ = previousExportActive;
-      } else {
-        delete window.__PHGO_MSAEXPOR_RENDER_ACTIVE__;
-      }
-      try {
-        if (typeof viewport.setCharWidth$I === "function") viewport.setCharWidth$I(charWidthBefore);
-        if (typeof viewport.setCharHeight$I === "function") viewport.setCharHeight$I(charHeightBefore);
-      } catch (error) {
-        debug("msaexpor-char-restore-failed", { message: formatValue(error) });
       }
     }
     parts.push("</g></svg>");
@@ -2503,6 +2579,10 @@
 
   function configureMSAExportFrameWindow(frameWindow, bridge) {
     if (!frameWindow) return;
+    if (frameWindow.__PHGOShortcutDocument !== frameWindow.document) {
+      frameWindow.document.addEventListener("keydown", msaShortcuts, true);
+      frameWindow.__PHGOShortcutDocument = frameWindow.document;
+    }
     frameWindow.__PHGO_MSAEXPOR_PARENT_WINDOW__ = window;
     frameWindow.__PHGOJalviewBridgeAPI = bridge || window.__PHGOJalviewBridgeAPI;
     if (typeof window.__PHGO_SAVE_BLOB__ === "function") {
@@ -2648,9 +2728,91 @@
     return window.__PHGOMSAExportWindow;
   }
 
+  let windowOperation = null;
+  function setBusy(message) {
+    let overlay = document.getElementById("phgo-busy");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.id = "phgo-busy";
+      overlay.setAttribute("role", "status");
+      overlay.innerHTML = '<span class="phgo-busy-spinner"></span><span data-busy-message></span>';
+      document.body.appendChild(overlay);
+    }
+    overlay.querySelector("[data-busy-message]").textContent = message || "Loading...";
+    overlay.hidden = !message;
+  }
+
+  function runWindowOperation(message, operation) {
+    if (windowOperation) return windowOperation;
+    setBusy(message);
+    windowOperation = new Promise((resolve) => window.requestAnimationFrame(() => window.setTimeout(resolve, 0)))
+      .then(operation).finally(() => { setBusy(""); windowOperation = null; });
+    return windowOperation;
+  }
+
+  async function resetMSAState() {
+    const session = currentSession();
+    if (!session) return;
+    return runWindowOperation("Resetting MSA...", async () => {
+      window.clearTimeout(msaStateSaveTimer);
+      await putJSON(`/sessions/${encodeURIComponent(session)}/msa/state?reset=true`, {});
+      window.location.replace(`/sessions/${encodeURIComponent(session)}/msa`);
+    });
+  }
+
+  function editFeatureType(settingsWindow, oldType, remove) {
+    let newType = remove ? "" : window.prompt("Rename feature", oldType);
+    if (newType == null || (!remove && !(newType = newType.trim())) || newType === oldType) return;
+    const frame = settingsWindow.af || mainAlignmentFrame(null);
+    const renderer = featureRenderer(null, frame.alignPanel, true);
+    const style = renderer && renderer.getFeatureStyle$S(oldType);
+    const featureClass = clazzClass("jalview.datamodel.SequenceFeature");
+    const listClass = clazzClass("java.util.ArrayList");
+    for (const seq of alignmentSequences(frame)) {
+      const list = clazzNew(listClass.c$, []);
+      for (let feature of featureListForSequence(seq)) {
+        if (String(callValue(feature, ["getType$"])) === oldType) {
+          if (remove) continue;
+          feature = clazzNew(featureClass.c$$jalview_datamodel_SequenceFeature$S$I$I$S$F, [feature, newType, Number(callValue(feature, ["getBegin$"])), Number(callValue(feature, ["getEnd$"])), String(callValue(feature, ["getFeatureGroup$"]) || ""), Number(callValue(feature, ["getScore$"])) || 0]);
+        }
+        list.add$TE(feature);
+      }
+      seq.setSequenceFeatures$java_util_List(list);
+    }
+    if (renderer) {
+      if (style && !remove) renderer.setColour$S$jalview_api_FeatureColourI(newType, style);
+      renderer.findAllFeatures$Z(true);
+    }
+    settingsWindow.discoverAllFeatureData$();
+    repaintRestoredMSA(frame);
+  }
+
+  function msaShortcuts(event) {
+    if (event.altKey || event.metaKey || event.isComposing) return;
+    const editable = event.target && event.target.closest && event.target.closest("input,textarea,[contenteditable=true],select");
+    const key = String(event.key).toLowerCase();
+    if (event.ctrlKey && (key === "r" || key === "s")) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      runWindowOperation(key === "r" ? "Applying MSA..." : "Saving MSA...", () => key === "r" ? applyMSASelection() : saveMSAStateManual()).catch((error) => showToast(formatValue(error), false));
+      return;
+    }
+    if (editable || event.ctrlKey || event.shiftKey || (key !== " " && key !== "f2")) return;
+    const frame = mainAlignmentFrame(null);
+    const group = callValue(mainViewport(frame), ["getSelectionGroup$"]);
+    const selected = javaListToArray(callValue(group, ["getSequences$"]), 2);
+    if (selected.length !== 1) return;
+    const seq = selected[0];
+    event.preventDefault(); event.stopImmediatePropagation();
+    if (key === " ") toggleSelectionForSequence(sequenceTaxonID(seq), sequenceName(seq), -1);
+    else {
+      const name = window.prompt("Rename sequence", sequenceName(seq));
+      if (name != null && name.trim()) { seq.setName$S(name.trim()); requestMSARepaint(); }
+    }
+  }
+
   async function openMSAExportImageWindowSafe() {
     try {
-      return await openMSAExportImageWindow();
+      return await runWindowOperation("Opening image export...", openMSAExportImageWindow);
     } catch (error) {
       const message = formatValue(error);
       debug("msaexpor-open-failed", { message });
@@ -2894,7 +3056,7 @@
     if (typeof originalSetBackground === "function") {
       proto.setBackground$java_awt_Color = function(bg) {
         const result = originalSetBackground.apply(this, arguments);
-        window.setTimeout(() => syncSwingColourSwatchComponent(this, bg), 0);
+        if (colourSwatchComponents.has(this) || isSwingColourSwatchComponent(this)) window.setTimeout(() => syncSwingColourSwatchComponent(this, bg), 0);
         return result;
       };
     }
@@ -2935,6 +3097,7 @@
     document.addEventListener("touchstart", hideMenusFromOutsideEvent, true);
     document.addEventListener("wheel", hideMenusFromOutsideEvent, true);
     document.addEventListener("keydown", hideMenusOnEscape, true);
+    document.addEventListener("keydown", msaShortcuts, true);
     window.addEventListener("message", (event) => {
       const data = event.data || {};
       if (data.source === "phgo-jalview-host" && data.type === "resize") {
@@ -2983,8 +3146,13 @@
       toggleSelectionForSequence,
       collectMSAState,
       renderMSAExportScene,
+      renderMSAExportSceneAsync,
       saveMSAStateNow,
       saveMSAStateManual,
+      resetMSAState,
+      editFeatureType,
+      readableResidueColour,
+      runWindowOperation,
       openMSAExportImageWindow,
       openMSAExportImageWindowSafe,
       scheduleMSAStateSave,
@@ -3013,6 +3181,7 @@
       featureTextColour,
       collectFeatureLegendEntries,
       layoutFeatureLegend,
+      readableTextColour,
       findSequenceBySavedReference
     }
   };

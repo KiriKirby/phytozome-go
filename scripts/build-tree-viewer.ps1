@@ -83,13 +83,14 @@ if (-not (Test-Path -LiteralPath (Join-Path $viewerRoot "package.json") -PathTyp
 if (-not $skipTreeViewerBuild) {
     Push-Location $viewerRoot
     try {
-        Invoke-Npm @("ci")
+        Invoke-Npm @("ci", "--prefer-offline", "--no-audit", "--no-fund")
         Invoke-Npm @("test")
         $distRoot = Join-Path $viewerRoot "dist"
         if (Test-Path -LiteralPath $distRoot) {
             Get-ChildItem -LiteralPath $distRoot -Recurse -Force | Remove-Item -Force -Recurse
         }
         Invoke-Npm @("run", "build")
+        Invoke-Npm @("run", "build", "--", "--config", "vite.msaexpor.config.js")
     } finally {
         Pop-Location
     }

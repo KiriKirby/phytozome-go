@@ -272,7 +272,14 @@ Website:
     }
 
     Invoke-Checked "version check" {
-        cmd /c bin\phytozome-go_windows_amd64_wezterm\core.bin --version
+        $probePath = Join-Path $resolvedBin "tooling\phytozome-go-version-probe.exe"
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $probePath) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $resolvedBin "phytozome-go_windows_amd64_wezterm\core.bin") -Destination $probePath -Force
+        try {
+            & $probePath --version
+        } finally {
+            Remove-Item -LiteralPath $probePath -Force -ErrorAction SilentlyContinue
+        }
     }
 
     Add-Type -AssemblyName System.Drawing

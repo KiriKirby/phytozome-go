@@ -10,6 +10,15 @@ Clazz.newMeth(C$, '$init$', function () {
 }, 1);
 
 Clazz.newMeth(C$, 'showColourChooser$java_awt_Component$S$java_awt_Color$jalview_gui_JalviewColourChooser_ColourChooserListener', function (parent, title, initialColour, listener) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["showColourChooser$java_awt_Component$S$java_awt_Color$jalview_gui_JalviewColourChooser_ColourChooserListener"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 var colorChooser=Clazz.new_($I$(1));
 if (initialColour != null ) {
 colorChooser.setColor$java_awt_Color(initialColour);

@@ -213,7 +213,19 @@ this.inConstruction=false;
 }, 1);
 
 Clazz.newMeth(C$, 'showPopupMenu$I$S$O$java_awt_Point', function (rowSelected, type, typeCol, pt) {
+var phgoFeatureSettings=this;
+var phgoFeatureMenuAction=function(label,remove) {
+var item=Clazz.new_($I$(33).c$$S,[label]);
+item.addActionListener$java_awt_event_ActionListener({
+actionPerformed$: function(e) { this.actionPerformed$java_awt_event_ActionEvent(e); },
+actionPerformed$java_awt_event_ActionEvent: function(e) { window.__PHGOJalviewBridgeAPI.editFeatureType(phgoFeatureSettings,type,remove); }
+});
+return item;
+};
 var men=Clazz.new_($I$(31).c$$S,[$I$(1).formatMessage$S$SA("label.settings_for_param", Clazz.array(String, -1, [type]))]);
+men.add$javax_swing_JMenuItem(phgoFeatureMenuAction("Rename feature...",false));
+men.add$javax_swing_JMenuItem(phgoFeatureMenuAction("Delete feature",true));
+men.addSeparator$();
 var featureColour=typeCol;
 var variableColourCB=Clazz.new_($I$(32).c$$S,[$I$(1).getString$S("label.variable_colour")]);
 variableColourCB.setSelected$Z(!featureColour.isSimpleColour$());

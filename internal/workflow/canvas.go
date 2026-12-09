@@ -668,6 +668,9 @@ func (w *BlastWizard) installCanvasTreeMSAApplyHandlerOnServer(server *phylo.Vie
 		}
 		w.canvasTreeMSAApplyMu.Lock()
 		defer w.canvasTreeMSAApplyMu.Unlock()
+		if req.PayloadUpdatedAt != "" && req.PayloadUpdatedAt != server.GetMSAState(sessionID).PayloadUpdatedAt {
+			return phylo.MSAApplyResponse{}, fmt.Errorf("MSA has been refreshed; reload before applying")
+		}
 		treeSettings := phylo.DefaultTreeSettings()
 		if settings != nil {
 			treeSettings = *settings
@@ -750,6 +753,10 @@ func (w *BlastWizard) applyMSASelectionToCanvasState(state *canvasLaunchState, r
 			mask := normalizeCanvasSelection(state.Items[itemIndex].Selected, len(state.Items[itemIndex].Rows))
 			rowIndex := record.CanvasRow
 			if rowIndex < 0 || rowIndex >= len(mask) {
+				continue
+			}
+			current := canvasSelectedRow{ItemIndex: itemIndex, RowIndex: rowIndex, ItemTitle: state.Items[itemIndex].Title, Row: state.Items[itemIndex].Rows[rowIndex]}
+			if !canvasTreeRecordMatchesSelectedRow(record, current) {
 				continue
 			}
 			msaFlags := normalizeCanvasMSAFlags(state.Items[itemIndex].MSAFlags, len(state.Items[itemIndex].Rows))
@@ -918,6 +925,9 @@ func (w *BlastWizard) syncCanvasMSASelectionFromCanvas(items []model.CanvasItem)
 // fills only nil fields from the Wizard cache. Nil differs from an empty slice
 // or map here: the latter is an intentional user clear and must remain clear.
 func mergeCanvasMSADurableState(live phylo.MSAState, cached phylo.MSAState) phylo.MSAState {
+	if live.DefaultsReset {
+		return live
+	}
 	out := live
 	if out.SchemaVersion == 0 {
 		out.SchemaVersion = cached.SchemaVersion
@@ -1129,7 +1139,8 @@ func (w *BlastWizard) updateCanvasTreeViewer(ctx context.Context, plan phylo.Run
 		return err
 	}
 	payload := plan.ToArtifactSet().Payload
-	if err := w.putCanvasTreeViewerPayload(ctx, server, payload); err != nil {
+	payload.Title = w.canvasTreeViewerTitle()
+	if err := putViewerPayloadWithReset(ctx, server, w.canvasTreeSessionID(), payload, true); err != nil {
 		return err
 	}
 	w.canvasTreeLastPayload = payload
@@ -1305,6 +1316,7 @@ func (w *BlastWizard) canvasTreeRowSourcesWithSkippedForSettings(ctx context.Con
 	// remaining rows after Apply would attach saved motif colours to unrelated
 	// sequences.
 	taxonIDByCanvasRow := make(map[[2]int]string, len(w.canvasTreeMSARowMap)+len(w.canvasTreeLastPlan.Records))
+	recordByCanvasRow := make(map[[2]int]phylo.InputRecord)
 	nextTaxonNumber := 1
 	observeTaxonID := func(taxonID string) {
 		taxonID = strings.ToUpper(strings.TrimSpace(taxonID))
@@ -1315,15 +1327,23 @@ func (w *BlastWizard) canvasTreeRowSourcesWithSkippedForSettings(ctx context.Con
 			nextTaxonNumber = number + 1
 		}
 	}
-	for _, record := range w.canvasTreeMSARowMap {
+	taxonKeys := make([]string, 0, len(w.canvasTreeMSARowMap))
+	for key := range w.canvasTreeMSARowMap {
+		taxonKeys = append(taxonKeys, key)
+	}
+	sort.Strings(taxonKeys)
+	for _, key := range taxonKeys {
+		record := w.canvasTreeMSARowMap[key]
 		if taxonID := strings.TrimSpace(record.TaxonID); taxonID != "" {
 			taxonIDByCanvasRow[[2]int{record.CanvasItemIndex, record.CanvasRow}] = taxonID
+			recordByCanvasRow[[2]int{record.CanvasItemIndex, record.CanvasRow}] = record
 			observeTaxonID(taxonID)
 		}
 	}
 	for _, record := range w.canvasTreeLastPlan.Records {
 		if taxonID := strings.TrimSpace(record.TaxonID); taxonID != "" {
 			taxonIDByCanvasRow[[2]int{record.CanvasItemIndex, record.CanvasRow}] = taxonID
+			recordByCanvasRow[[2]int{record.CanvasItemIndex, record.CanvasRow}] = record
 			observeTaxonID(taxonID)
 		}
 	}
@@ -1337,6 +1357,17 @@ func (w *BlastWizard) canvasTreeRowSourcesWithSkippedForSettings(ctx context.Con
 		values := canvasTreeTableValues(row, selected.ItemTitle)
 		itemIndex := selected.ItemIndex
 		taxonID := taxonIDByCanvasRow[[2]int{itemIndex, selected.RowIndex}]
+		if previous, ok := recordByCanvasRow[[2]int{itemIndex, selected.RowIndex}]; ok {
+			if number := previous.TableValues["canvas_row_number"]; number != "" && number != strconv.Itoa(row.RowNumber) {
+				taxonID = ""
+			}
+			if previous.OriginalHead != "" && previous.OriginalHead != canvasRowOriginalHead(row, selected.ItemTitle) {
+				taxonID = ""
+			}
+			if previous.SourceType != "" && previous.SourceType != string(row.Kind) {
+				taxonID = ""
+			}
+		}
 		if strings.TrimSpace(taxonID) == "" {
 			taxonID = fmt.Sprintf("PHGOT%06d", nextTaxonNumber)
 			nextTaxonNumber++
@@ -1737,14 +1768,15 @@ func canvasRowSourceDatabase(row model.CanvasRow) string {
 
 func canvasTreeTableValues(row model.CanvasRow, fallback string) map[string]string {
 	values := map[string]string{
-		"source_type":     string(row.Kind),
-		"head":            canvasRowOriginalHead(row, fallback),
-		"display_name":    strings.TrimSpace(row.DisplayName),
-		"label_name":      canvasRowColumnValue(row, "label_name", fallback),
-		"geneid":          canvasRowColumnValue(row, "gene_id", fallback),
-		"species":         canvasRowColumnValue(row, "species", fallback),
-		"blast_labelname": canvasRowColumnValue(row, "source_label_name", fallback),
-		"blast_geneid":    canvasRowColumnValue(row, "source_gene_id", fallback),
+		"canvas_row_number": strconv.Itoa(row.RowNumber),
+		"source_type":       string(row.Kind),
+		"head":              canvasRowOriginalHead(row, fallback),
+		"display_name":      strings.TrimSpace(row.DisplayName),
+		"label_name":        canvasRowColumnValue(row, "label_name", fallback),
+		"geneid":            canvasRowColumnValue(row, "gene_id", fallback),
+		"species":           canvasRowColumnValue(row, "species", fallback),
+		"blast_labelname":   canvasRowColumnValue(row, "source_label_name", fallback),
+		"blast_geneid":      canvasRowColumnValue(row, "source_gene_id", fallback),
 	}
 	values[phylo.PHgoDisplayNameSource] = phylo.FormatPHgoLabel(values["species"], values["geneid"], values["label_name"])
 	values[phylo.YTDisplayNameSource] = phylo.FormatYTLabel(values["species"], values["geneid"], values["label_name"])
@@ -2845,6 +2877,7 @@ func syncCanvasTreeSnapshotPreview(payload phylo.ViewerPayload, plan phylo.RunPl
 		record.CanvasRow = current.RowIndex
 		record.TableValues = canvasTreeTableValues(row, current.ItemTitle)
 		record.DisplayName = canvasTreeDisplayNameFromSource(row, current.ItemTitle, displaySource, record.TableValues)
+		record.BaseDisplayName = record.DisplayName
 		records = append(records, record)
 		remaining = append(remaining[:match], remaining[match+1:]...)
 	}
@@ -2917,13 +2950,16 @@ func canvasCoordinatePrefix(canvasItemIndex int, rowIndex int) string {
 }
 
 func canvasTreeRecordMatchesSelectedRow(record phylo.InputRecord, selected canvasSelectedRow) bool {
+	if number := record.TableValues["canvas_row_number"]; number != "" && number != strconv.Itoa(selected.Row.RowNumber) {
+		return false
+	}
 	if record.CanvasItemIndex != selected.ItemIndex {
 		return false
 	}
 	if record.CanvasRow != selected.RowIndex {
 		return false
 	}
-	if !strings.EqualFold(strings.TrimSpace(record.SourceType), string(selected.Row.Kind)) {
+	if record.SourceType != "" && !strings.EqualFold(strings.TrimSpace(record.SourceType), string(selected.Row.Kind)) {
 		return false
 	}
 	currentHead := canvasRowOriginalHead(selected.Row, selected.ItemTitle)
@@ -3048,7 +3084,16 @@ func (w *BlastWizard) exportCanvasSelections(ctx context.Context, state canvasLa
 }
 
 func (w *BlastWizard) selectedCanvasRowsInCurrentOrder(items []model.CanvasItem, includeUnchecked bool) []canvasSelectedRow {
-	return selectedCanvasRowsInVisibleOrder(items, w.prompt.SnapshotCanvasReviewState(canvasStateKey("canvas")), includeUnchecked)
+	// Tree/MSA input order is Canvas item order, then original row number.
+	// Table sorting is a review-only presentation and must not reorder taxa.
+	rows := selectedCanvasRowsInVisibleOrder(items, tui.BlastRunSelectionState{Sort: tui.TableSort{Column: -1}}, includeUnchecked)
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].ItemIndex != rows[j].ItemIndex {
+			return rows[i].ItemIndex < rows[j].ItemIndex
+		}
+		return rows[i].Row.RowNumber < rows[j].Row.RowNumber
+	})
+	return rows
 }
 
 func (w *BlastWizard) selectedCanvasRowsInCurrentOrderForExport(items []model.CanvasItem, includeUnchecked bool) []canvasSelectedRow {

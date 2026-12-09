@@ -1,13 +1,14 @@
 import { jsPDF } from 'jspdf';
 import 'svg2pdf.js';
+import { preserveUnicodePDFLabels, renderPDFScene } from './svg-pdf-text.js';
 
 export const PGV_FORMAT = 'phgo-viewer-snapshot';
 export const PGV_SCHEMA_VERSION = 3;
 export const PGV_MIN_SUPPORTED_SCHEMA_VERSION = 1;
 export const PGV_VIEWER_STATE_SCHEMA_VERSION = 3;
 export const PGV_REACTREE_STATE_SCHEMA_VERSION = 3;
-const DEFAULT_BITMAP_EXPORT_SCALE = 10;
-const MAX_BITMAP_EXPORT_PIXELS = 160_000_000;
+const DEFAULT_BITMAP_EXPORT_SCALE = 2;
+const MAX_BITMAP_EXPORT_PIXELS = 32_000_000;
 export const TRANSPARENT_EXPORT_BACKGROUND = 'transparent';
 
 function viewerStateForSnapshot(viewerState) {
@@ -204,7 +205,7 @@ function bitmapExportScale(width, height) {
     return DEFAULT_BITMAP_EXPORT_SCALE;
   }
   const safeScale = Math.sqrt(MAX_BITMAP_EXPORT_PIXELS / (width * height));
-  return Math.max(1, Math.min(DEFAULT_BITMAP_EXPORT_SCALE, safeScale));
+  return Math.min(DEFAULT_BITMAP_EXPORT_SCALE, safeScale, 16384 / width, 16384 / height);
 }
 
 export function normalizeExportBackground(bgColor) {
@@ -237,9 +238,9 @@ async function rasterizeSVGToCanvas(svgString, width, height, bgColor) {
     const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(svgBlob);
     img.onload = () => {
-      ctx.drawImage(img, 0, 0);
-      URL.revokeObjectURL(url);
-      resolve();
+      try { ctx.drawImage(img, 0, 0, width, height); resolve(); }
+      catch (error) { reject(error); }
+      finally { URL.revokeObjectURL(url); }
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
@@ -254,6 +255,7 @@ async function exportPNG({ svgString, width, height, bgColor, baseName }) {
   const canvas = await rasterizeSVGToCanvas(svgString, width, height, bgColor);
   const blob = await new Promise((resolve, reject) => {
     canvas.toBlob((value) => {
+      canvas.width = canvas.height = 0;
       if (value) {
         resolve(value);
         return;
@@ -281,8 +283,9 @@ async function exportSVG({ svgString, baseName }) {
 }
 
 async function exportPDF({ svgString, width, height, baseName }) {
-  const mmW = width * 0.264583;
-  const mmH = height * 0.264583;
+  const pageScale = Math.min(1, 19000 / Math.max(width, height));
+  const mmW = width * 0.264583 * pageScale;
+  const mmH = height * 0.264583 * pageScale;
   const doc = new jsPDF({
     orientation: width >= height ? 'l' : 'p',
     unit: 'mm',
@@ -301,7 +304,8 @@ async function exportPDF({ svgString, width, height, baseName }) {
   document.body.appendChild(host);
   host.appendChild(svg);
   try {
-    await doc.svg(svg, { x: 0, y: 0, width: mmW, height: mmH });
+    await preserveUnicodePDFLabels(svg);
+    await renderPDFScene(doc, svg, { x: 0, y: 0, width: mmW, height: mmH });
   } finally {
     host.remove();
   }
@@ -347,13 +351,22 @@ export function installPHGOSaveBridge(onError, defaultContext) {
     const context = typeof defaultContext === 'function' ? defaultContext() : {};
     return saveURL(url, defaultedFilename(filename, context?.payload, context?.baseName || 'phgo-viewer'), options);
   };
+  let pendingExport = null;
   const exportTreeBridge = (request) => {
+    if (pendingExport) return pendingExport;
     const context = typeof defaultContext === 'function' ? defaultContext() : {};
-    return exportTreeGraphic({
+    const overlay = document.createElement('div');
+    overlay.setAttribute('role', 'status');
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#ffffffde;display:flex;align-items:center;justify-content:center;gap:16px;font:16px Segoe UI;color:#242424;cursor:progress';
+    overlay.innerHTML = '<span style="width:28px;height:28px;border:3px solid #ddd;border-top-color:#0f6cbd;border-radius:50%;animation:phgo-export-spin .8s linear infinite"></span><span>Exporting tree...</span><style>@keyframes phgo-export-spin{to{transform:rotate(360deg)}}</style>';
+    document.body.appendChild(overlay);
+    pendingExport = new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))).then(() => exportTreeGraphic({
       ...(request || {}),
+      ...(typeof request?.prepare === 'function' ? request.prepare() : {}),
       payload: request?.payload || context?.payload,
       baseName: request?.baseName || context?.baseName,
-    });
+    })).finally(() => { overlay.remove(); pendingExport = null; });
+    return pendingExport;
   };
   window.__PHGO_SAVE_BLOB__ = saveBlobBridge;
   window.__PHGO_SAVE_URL__ = saveURLBridge;

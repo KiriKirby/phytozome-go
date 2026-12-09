@@ -352,6 +352,10 @@ func fileURLToPath(rawURL string) (string, error) {
 }
 
 func putViewerPayload(ctx context.Context, server *phylo.ViewerServer, sessionID string, payload phylo.ViewerPayload) error {
+	return putViewerPayloadWithReset(ctx, server, sessionID, payload, false)
+}
+
+func putViewerPayloadWithReset(ctx context.Context, server *phylo.ViewerServer, sessionID string, payload phylo.ViewerPayload, resetMSA bool) error {
 	if server == nil {
 		return fmt.Errorf("tree viewer server is unavailable")
 	}
@@ -359,7 +363,11 @@ func putViewerPayload(ctx context.Context, server *phylo.ViewerServer, sessionID
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, server.URL()+"/sessions/"+url.PathEscape(strings.TrimSpace(sessionID))+"/payload", bytes.NewReader(data))
+	endpoint := server.URL() + "/sessions/" + url.PathEscape(strings.TrimSpace(sessionID)) + "/payload"
+	if resetMSA {
+		endpoint += "?reset_msa=true"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, endpoint, bytes.NewReader(data))
 	if err != nil {
 		return err
 	}

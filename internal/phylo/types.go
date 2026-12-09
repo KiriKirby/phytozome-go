@@ -157,17 +157,20 @@ type MSASequenceState struct {
 }
 
 type MSAState struct {
-	SchemaVersion int                `json:"schema_version"`
-	UpdatedAt     time.Time          `json:"updated_at,omitempty"`
-	Rows          []MSASelectionRow  `json:"rows,omitempty"`
-	Sequences     []MSASequenceState `json:"sequences,omitempty"`
-	ViewerState   map[string]any     `json:"viewer_state,omitempty"`
-	Settings      map[string]any     `json:"settings,omitempty"`
-	Colours       map[string]any     `json:"colours,omitempty"`
-	Annotations   []map[string]any   `json:"annotations,omitempty"`
-	Features      []map[string]any   `json:"features,omitempty"`
-	Groups        []map[string]any   `json:"groups,omitempty"`
-	Markers       []map[string]any   `json:"markers,omitempty"`
+	// Prevent an intentional reset from resurrecting fields in a snapshot cache.
+	DefaultsReset    bool               `json:"defaults_reset,omitempty"`
+	PayloadUpdatedAt string             `json:"payload_updated_at,omitempty"`
+	SchemaVersion    int                `json:"schema_version"`
+	UpdatedAt        time.Time          `json:"updated_at,omitempty"`
+	Rows             []MSASelectionRow  `json:"rows,omitempty"`
+	Sequences        []MSASequenceState `json:"sequences"`
+	ViewerState      map[string]any     `json:"viewer_state"`
+	Settings         map[string]any     `json:"settings"`
+	Colours          map[string]any     `json:"colours"`
+	Annotations      []map[string]any   `json:"annotations"`
+	Features         []map[string]any   `json:"features"`
+	Groups           []map[string]any   `json:"groups"`
+	Markers          []map[string]any   `json:"markers"`
 }
 
 type ViewerPayload struct {

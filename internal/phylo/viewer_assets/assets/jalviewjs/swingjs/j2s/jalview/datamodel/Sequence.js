@@ -112,6 +112,8 @@ this.initSeqFrom$jalview_datamodel_SequenceI$jalview_datamodel_AlignmentAnnotati
 Clazz.newMeth(C$, 'initSeqFrom$jalview_datamodel_SequenceI$jalview_datamodel_AlignmentAnnotationA', function (seq, alAnnotation) {
 var oseq=seq.getSequence$();
 this.initSeqAndName$S$CA$I$I(seq.getName$(), oseq, seq.getStart$(), seq.getEnd$());
+this.name=seq.getName$();
+this.phgoTaxonID=seq.phgoTaxonID || (seq.getDatasetSequence$() || {}).phgoTaxonID || "";
 this.description=seq.getDescription$();
 if (seq !== this.datasetSequence ) {
 this.setDatasetSequence$jalview_datamodel_SequenceI(seq.getDatasetSequence$());
@@ -736,6 +738,7 @@ Clazz.newMeth(C$, 'createDatasetSequence$', function () {
 if (this.datasetSequence == null ) {
 var dsseq=Clazz.new_(C$.c$$S$S$I$I,[this.getName$(), $I$(13).extractGaps$S$S($I$(1).GapChars, this.getSequenceAsString$()), this.getStart$(), this.getEnd$()]);
 this.datasetSequence=dsseq;
+dsseq.phgoTaxonID=this.phgoTaxonID || "";
 dsseq.setDescription$S(this.description);
 dsseq.sequenceFeatureStore=this.sequenceFeatureStore;
 this.sequenceFeatureStore=null;

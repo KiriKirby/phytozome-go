@@ -2,6 +2,30 @@
 
 ## Purpose
 
+### Rendering reliability and performance
+
+Preview and Generate share one busy lock. The loading animation paints before
+work starts. Scene generation yields between rows/column chunks and reuses
+feature spans, rather than repeatedly sorting all features for every cell.
+Coloured text uses the same white-background contrast rule and black gaps as
+the MSA page. Fonts, row labels and the final feature legend use browser font
+measurement; the single-column legend frame grows to the longest label.
+
+PNG encoding uses `toBlob`, releases its canvas afterward, and reports a clear
+size error above 32 million pixels or 16384 pixels on either edge. SVG/PDF keep
+their vector scene. Tree PNG uses 2x by default with proportional bounding to
+the same raster memory budget, replacing the former unconditional 10x bitmap.
+Both tree and MSA export show busy feedback and block duplicate requests.
+PDF conversion paints bounded batches in document order and yields between
+batches. Pages wider/taller than the PDF format limit scale proportionally to
+preserve every edge. Labels outside the built-in PDF font coverage use browser
+glyph rendering; the remaining scene stays vector. The standard viewer build
+also rebuilds the dedicated MSA PDF bundle, preventing stale export code.
+
+The real Edge audit exports SVG/PNG/PDF and validates downloaded signatures;
+the opt-in snapshot test checks every taxon/sequence before and after adding a
+row through the bundled MEGA runtime. Source snapshots remain untouched.
+
 This document defines the PHgo rewrite of MSA image export inside the JalviewJS-based MSA page. The detailed implementation-level document library lives under [`msaexpor/`](./msaexpor/README.md).
 
 The rewrite completely replaces the current Jalview image-export path exposed from the MSA `File` menu. The replacement module is named `msaexpor`.

@@ -135,7 +135,7 @@ func TestViewerAssetsIncludeJalviewBootstrapPage(t *testing.T) {
 		!strings.Contains(html, `visibility: visible !important`) ||
 		!strings.Contains(html, `.phgo-root-desktop-frame`) ||
 		!strings.Contains(html, `[id*="_DesktopPaneUI"]`) ||
-		!strings.Contains(html, `#jalview-desktop-div .phgo-root-desktop-frame [id*="_MenuBarUI"]`) ||
+		!strings.Contains(html, `.phgo-root-desktop-frame > [id*="_RootPaneUI"] > [id*="_LayeredPaneUI"]`) ||
 		!strings.Contains(html, `#jalview-alignment-div [id*="_MenuBarUI"]`) ||
 		!strings.Contains(html, `scrollbar-color: rgba(96, 94, 92, 0.62) rgba(243, 242, 241, 0.9)`) ||
 		!strings.Contains(html, `*::-webkit-scrollbar-thumb`) ||
@@ -200,7 +200,7 @@ func TestViewerAssetsIncludePHgoJalviewBridge(t *testing.T) {
 		!strings.Contains(js, `createSwingChildWindow`) ||
 		!strings.Contains(js, `attachPanelToFrame`) ||
 		!strings.Contains(js, `renderMSAExportScene`) ||
-		!strings.Contains(js, `java.awt.image.BufferedImage`) ||
+		!strings.Contains(js, `measureContext.measureText(String(text)).width`) ||
 		!strings.Contains(js, `data-msaexpor-renderer="jalview-vector"`) ||
 		!strings.Contains(js, `installSwingColourSwatchFix`) ||
 		!strings.Contains(js, `ensureMSAExportWindowMounted`) ||
@@ -379,7 +379,7 @@ func TestMSAExporGeneratePreparesSaveTargetBeforeRendering(t *testing.T) {
 	}
 	body := string(js)
 	saveOffset := strings.Index(body, `const target = await prepareSaveTargetForSettings(state.settings, baseName);`)
-	renderOffset := strings.Index(body, `const { scene } = generateScene();`)
+	renderOffset := strings.Index(body, `const { scene } = await generateScene();`)
 	exportOffset := strings.Index(body, `await exportScene(scene, state.settings, baseName, target);`)
 	for name, offset := range map[string]int{
 		"save target preparation": saveOffset,
@@ -418,10 +418,8 @@ func TestMSAExporNativeVectorBridgeRenderingContract(t *testing.T) {
 		`const leftLabelPadding = Math.max(24, Math.ceil(charWidth * 3));`,
 		`const leftLabelWidth = Math.ceil(Math.max(96, maxLabelTextWidth + leftLabelPadding));`,
 		`const gridX = margin + leftLabelWidth;`,
-		`const previousExportSettings = bridge.__msaexporRenderSettings;`,
-		`const previousExportActive = window.__PHGO_MSAEXPOR_RENDER_ACTIVE__;`,
-		`bridge.__msaexporRenderSettings = exportSettings;`,
-		`window.__PHGO_MSAEXPOR_RENDER_ACTIVE__ = true;`,
+		`async function renderMSAExportSceneAsync(settings, layout)`,
+		`function* msaExportSceneSteps(settings, layout)`,
 		`function residueFormatStyle(viewport, alignment, seq, column)`,
 		`function sequenceGroupAt(alignment, seq, column)`,
 		`function residueShaderColour(shader, seq, column)`,
@@ -429,21 +427,17 @@ func TestMSAExporNativeVectorBridgeRenderingContract(t *testing.T) {
 		`const fill = format.showBoxes ? residueCellColour(seqCanvas, alignPanel, viewport, seq, col, exportSettings) : "";`,
 		`if (format.showBoxes && colorIsVisibleCellFill(fill)) {`,
 		`if (format.showText && (renderGaps || (ch !== "-" && ch !== "."))) {`,
-		`const featureColours = featureCellColours(seqCanvas, alignPanel, seq, col, exportSettings);`,
+		`const featureColours = rowFeatureColours(col, ch);`,
 		`for (const featureFill of featureColours) {`,
 		`addSVGText(parts, ch, cellX + charWidth / 2, baseline, { anchor: "middle", fill: featureTextColour(featureColours, format.textFill), className: "msaexpor-residue" });`,
 		`const featureLegendEntries = collectFeatureLegendEntries(seqCanvas, alignPanel, alignment, renderedBlocks, exportSettings);`,
-		`const featureLegend = layoutFeatureLegend(featureLegendEntries, msaWidth - margin * 2, measureLegendText, viewportFontSpec(viewport).size);`,
+		`const featureLegend = layoutFeatureLegend(featureLegendEntries, msaWidth - margin * 2, measureText, measureFont.size);`,
 		`const width = Math.max(msaWidth, Math.ceil(margin * 2 + featureLegend.width));`,
 		`addSVGRect(parts, legendX, legendY, featureLegend.width, featureLegend.height, {`,
 		`fill: "none"`,
 		`stroke: "#000000"`,
 		`className: "msaexpor-feature-legend-label"`,
 		`addGroupOutlines(parts, alignment, indexes, start, endExclusive, gridX, rowStartY, charWidth, charHeight);`,
-		`bridge.__msaexporRenderSettings = previousExportSettings;`,
-		`if (typeof previousExportActive !== "undefined") {`,
-		`window.__PHGO_MSAEXPOR_RENDER_ACTIVE__ = previousExportActive;`,
-		`delete window.__PHGO_MSAEXPOR_RENDER_ACTIVE__;`,
 		`exportLabelForSequence,`,
 		`data-msaexpor-renderer="jalview-vector"`,
 	} {

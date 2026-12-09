@@ -33,3 +33,5 @@ Keys that PHgo must not bind: `Ctrl+C`, `Ctrl+Enter`, `Ctrl+Shift+C`, `Ctrl+Shif
 Bundled WezTerm owns `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+PageUp`, `Ctrl+PageDown`, `Shift+PageUp`, `Shift+PageDown`, `Alt+Enter`, `Ctrl+Shift+1..9`, `Ctrl+0`, font-size keys, `Ctrl+Shift+C/V/F/K/L/M/N/P/R/T/U/W/X/Z`, `Ctrl+Shift+Arrow`, `Ctrl+Alt+Shift+Arrow`, `Shift+Insert`, `Ctrl+Insert`, and `Ctrl+Shift+Space`. PHgo uses F6/F7/F8 for the former Ctrl+T/Ctrl+P/Ctrl+W actions. Ctrl+R is forwarded through F13 by the bundled config so the visible multiline shortcut remains Ctrl+R without invoking terminal reload.
 
 Matching is exact: `Ctrl+Shift+R` is not `Ctrl+R`, and an unmodified digit is not `Ctrl+digit`.
+
+The MSA browser page separately binds `Ctrl+S` to Save and `Ctrl+R` to Apply. With exactly one sequence selected, `Space` cycles its left checkbox state and `F2` opens the browser rename prompt. These row shortcuts do not intercept typing inside input fields.

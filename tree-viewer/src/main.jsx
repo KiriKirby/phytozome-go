@@ -393,6 +393,7 @@ function App() {
         {hasTree && (
           <div className="viewer-stage" ref={viewerStageRef}>
             <Reactree
+              key={payload?.updated_at || sessionID}
               newick={newick}
               fasta={fasta}
               defaultHeight={viewerHeight}

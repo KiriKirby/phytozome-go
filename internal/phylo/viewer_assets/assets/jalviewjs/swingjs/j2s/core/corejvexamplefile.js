@@ -99953,6 +99953,8 @@ this.initSeqFrom$jalview_datamodel_SequenceI$jalview_datamodel_AlignmentAnnotati
 Clazz_newMeth(C$, 'initSeqFrom$jalview_datamodel_SequenceI$jalview_datamodel_AlignmentAnnotationA', function (seq, alAnnotation) {
 var oseq=seq.getSequence$();
 this.initSeqAndName$S$CA$I$I(seq.getName$(), oseq, seq.getStart$(), seq.getEnd$());
+this.name=seq.getName$();
+this.phgoTaxonID=seq.phgoTaxonID || (seq.getDatasetSequence$() || {}).phgoTaxonID || "";
 this.description=seq.getDescription$();
 if (seq !== this.datasetSequence ) {
 this.setDatasetSequence$jalview_datamodel_SequenceI(seq.getDatasetSequence$());
@@ -100577,6 +100579,7 @@ Clazz_newMeth(C$, 'createDatasetSequence$', function () {
 if (this.datasetSequence == null ) {
 var dsseq=Clazz_new_(C$.c$$S$S$I$I,[this.getName$(), $I$(13).extractGaps$S$S($I$(1).GapChars, this.getSequenceAsString$()), this.getStart$(), this.getEnd$()]);
 this.datasetSequence=dsseq;
+dsseq.phgoTaxonID=this.phgoTaxonID || "";
 dsseq.setDescription$S(this.description);
 dsseq.sequenceFeatureStore=this.sequenceFeatureStore;
 this.sequenceFeatureStore=null;
@@ -109841,6 +109844,15 @@ this.viewport.firePropertyChange$S$O$O("alignment", null, this.viewport.getAlign
 });
 
 Clazz_newMeth(C$, 'findMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["findMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 Clazz_new_($I$(65));
 });
 
@@ -109914,6 +109926,15 @@ $I$(8).instance.gatherViews$jalview_gui_AlignFrame(this);
 });
 
 Clazz_newMeth(C$, 'font_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["font_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 Clazz_new_($I$(66).c$$jalview_gui_AlignmentPanel,[this.alignPanel]);
 });
 
@@ -110066,6 +110087,15 @@ return this.featureSettings;
 });
 
 Clazz_newMeth(C$, 'featureSettings_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["featureSettings_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 if (this.featureSettings != null ) {
 this.featureSettings.close$();
 this.featureSettings=null;
@@ -110091,6 +110121,15 @@ this.alignPanel.updateLayout$();
 });
 
 Clazz_newMeth(C$, 'alignmentProperties$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["alignmentProperties$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 var pane;
 var contents=Clazz_new_($I$(68).c$$jalview_datamodel_AlignmentI,[this.viewport.getAlignment$()]).formatAsHtml$();
 var content=$I$(11).formatMessage$S$OA("label.html_content", Clazz_array(java.lang.Object, -1, [contents.toString()]));
@@ -110111,6 +110150,15 @@ $I$(8).addInternalFrame$javax_swing_JInternalFrame$S$I$I(frame, $I$(11).formatMe
 });
 
 Clazz_newMeth(C$, 'overviewMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["overviewMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 if (this.alignPanel.overviewPanel != null ) {
 return;
 }var frame=Clazz_new_($I$(73));
@@ -110140,14 +110188,41 @@ frame.addKeyListener$java_awt_event_KeyListener(this.getKeyListeners$()[0]);
 });
 
 Clazz_newMeth(C$, 'textColour_actionPerformed$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["textColour_actionPerformed$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 Clazz_new_($I$(77)).chooseColour$jalview_gui_AlignmentPanel$jalview_datamodel_SequenceGroup(this.alignPanel, null);
 });
 
 Clazz_newMeth(C$, 'annotationColour_actionPerformed$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["annotationColour_actionPerformed$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 Clazz_new_($I$(78).c$$jalview_gui_AlignViewport$jalview_gui_AlignmentPanel,[this.viewport, this.alignPanel]);
 });
 
 Clazz_newMeth(C$, 'annotationColumn_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["annotationColumn_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 Clazz_new_($I$(79).c$$jalview_gui_AlignViewport$jalview_gui_AlignmentPanel,[this.viewport, this.alignPanel]);
 });
 
@@ -110231,6 +110306,15 @@ this.alignPanel.paintAlignment$Z$Z(true, false);
 });
 
 Clazz_newMeth(C$, 'removeRedundancyMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["removeRedundancyMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 if ($I$(10).isJS$()) {
 return;
 }
@@ -110238,6 +110322,15 @@ Clazz_new_($I$(85).c$$jalview_gui_AlignmentPanel$jalview_gui_AlignFrame,[this.al
 });
 
 Clazz_newMeth(C$, 'pairwiseAlignmentMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["pairwiseAlignmentMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 if ($I$(10).isJS$()) {
 return;
 }
@@ -118865,7 +118958,19 @@ this.inConstruction=false;
 }, 1);
 
 Clazz_newMeth(C$, 'showPopupMenu$I$S$O$java_awt_Point', function (rowSelected, type, typeCol, pt) {
+var phgoFeatureSettings=this;
+var phgoFeatureMenuAction=function(label,remove) {
+var item=Clazz_new_($I$(33).c$$S,[label]);
+item.addActionListener$java_awt_event_ActionListener({
+actionPerformed$: function(e) { this.actionPerformed$java_awt_event_ActionEvent(e); },
+actionPerformed$java_awt_event_ActionEvent: function(e) { window.__PHGOJalviewBridgeAPI.editFeatureType(phgoFeatureSettings,type,remove); }
+});
+return item;
+};
 var men=Clazz_new_($I$(31).c$$S,[$I$(1).formatMessage$S$SA("label.settings_for_param", Clazz_array(String, -1, [type]))]);
+men.add$javax_swing_JMenuItem(phgoFeatureMenuAction("Rename feature...",false));
+men.add$javax_swing_JMenuItem(phgoFeatureMenuAction("Delete feature",true));
+men.addSeparator$();
 var featureColour=typeCol;
 var variableColourCB=Clazz_new_($I$(32).c$$S,[$I$(1).getString$S("label.variable_colour")]);
 variableColourCB.setSelected$Z(!featureColour.isSimpleColour$());
@@ -122178,6 +122283,15 @@ Clazz_newMeth(C$, '$init$', function () {
 }, 1);
 
 Clazz_newMeth(C$, 'showColourChooser$java_awt_Component$S$java_awt_Color$jalview_gui_JalviewColourChooser_ColourChooserListener', function (parent, title, initialColour, listener) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["showColourChooser$java_awt_Component$S$java_awt_Color$jalview_gui_JalviewColourChooser_ColourChooserListener"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 var colorChooser=Clazz_new_($I$(1));
 if (initialColour != null ) {
 colorChooser.setColor$java_awt_Color(initialColour);
@@ -123354,7 +123468,7 @@ this.b$['jalview.gui.PopupMenu'].hideSequences$Z.apply(this.b$['jalview.gui.Popu
 });
 })()
 ), Clazz_new_(P$.PopupMenu$6.$init$, [this, null])));
-this.add$javax_swing_JMenuItem(menuItem);
+// PHgo: hide sequences is intentionally unavailable.
 if (alignPanel.av.getSelectionGroup$() != null  && alignPanel.av.getSelectionGroup$().getSize$() > 1 ) {
 menuItem=Clazz_new_($I$(2).c$$S,[$I$(4).formatMessage$S$OA("label.represent_group_with", Clazz_array(java.lang.Object, -1, [seq.getName$()]))]);
 menuItem.addActionListener$java_awt_event_ActionListener(((P$.PopupMenu$7||
@@ -124044,7 +124158,7 @@ this.groupMenu.add$javax_swing_JMenuItem(this.sequenceSelDetails);
 this.add$javax_swing_JMenuItem(this.groupMenu);
 this.add$javax_swing_JMenuItem(this.sequenceMenu);
 if (this.sequence != null ) {
-this.add$javax_swing_JMenuItem(this.hideInsertions);
+// PHgo: hide insertions is intentionally unavailable.
 }this.sequenceMenu.add$javax_swing_JMenuItem(this.seqShowAnnotationsMenu);
 this.sequenceMenu.add$javax_swing_JMenuItem(this.seqHideAnnotationsMenu);
 this.sequenceMenu.add$javax_swing_JMenuItem(this.seqAddReferenceAnnotations);
@@ -124504,6 +124618,15 @@ Clazz_new_($I$(51).c$$jalview_gui_AlignmentPanel$java_util_List$java_util_List$Z
 }});
 
 Clazz_newMeth(C$, 'textColour_actionPerformed$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["textColour_actionPerformed$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 var sg=this.getGroup$();
 if (sg != null ) {
 Clazz_new_($I$(52)).chooseColour$jalview_gui_AlignmentPanel$jalview_datamodel_SequenceGroup(this.ap, sg);
@@ -128605,7 +128728,7 @@ continue;
 getboxColour=true;
 resBoxColour=this.resColourFinder.getBoxColour$jalview_renderer_ResidueShaderI$jalview_datamodel_SequenceI$I(currentSequenceGroup.getGroupColourScheme$(), seq, i);
 if (currentSequenceGroup.getColourText$()) {
-this.graphics.setColor$java_awt_Color(resBoxColour.darker$());
+this.graphics.setColor$java_awt_Color(currentSequenceGroup.getDisplayBoxes$() ? resBoxColour.darker$() : resBoxColour);
 }if (currentSequenceGroup.thresholdTextColour > 0) {
 if (resBoxColour.getRed$() + resBoxColour.getBlue$() + resBoxColour.getGreen$()  < currentSequenceGroup.thresholdTextColour) {
 this.graphics.setColor$java_awt_Color(currentSequenceGroup.textColour2);
@@ -128631,7 +128754,12 @@ resBoxColour=this.resColourFinder.getBoxColour$jalview_renderer_ResidueShaderI$j
 this.graphics.setColor$java_awt_Color(this.av.getTextColour2$());
 }}if (!isarep && this.av.getShowUnconserved$() ) {
 s=p$1.getDisplayChar$Z$I$C$C$jalview_datamodel_SequenceGroup.apply(this, [srep, i, s, ".", null]);
-}}charOffset=((this.av.getCharWidth$() - this.fm.charWidth$C(s))/2|0);
+}}
+var phgoReadableTextBridge=window.__PHGOJalviewBridgeAPI;
+var phgoColourText=currentSequenceGroup != null ? currentSequenceGroup.getColourText$() : this.av.getColourText$();
+var phgoBoxes=currentSequenceGroup != null ? currentSequenceGroup.getDisplayBoxes$() : this.av.getShowBoxes$();
+if (phgoColourText && !phgoBoxes && phgoReadableTextBridge) this.graphics.setColor$java_awt_Color(phgoReadableTextBridge.readableResidueColour(this.graphics.getColor$(),s,false));
+charOffset=((this.av.getCharWidth$() - this.fm.charWidth$C(s))/2|0);
 this.graphics.drawString$S$I$I(String.valueOf$C(s), charOffset + this.av.getCharWidth$() * (i - start), y1);
 }
 }});
@@ -131496,6 +131624,15 @@ return undo;
 });
 
 Clazz_newMeth(C$, 'font_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["font_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 if (this.treeCanvas == null ) {
 return;
 }Clazz_new_($I$(26).c$$jalview_gui_TreePanel,[this]);
@@ -140604,7 +140741,7 @@ fileMenu.add$javax_swing_JMenuItem(this.outputTextboxMenu);
 if (!$I$(10).isJS$()) {
 fileMenu.add$javax_swing_JMenuItem(pageSetup);
 }
-fileMenu.add$javax_swing_JMenuItem(printMenuItem);
+// PHgo: printing is replaced by image export.
 fileMenu.addSeparator$();
 if ($I$(10).isJS$() && phgoExportImageMenuItem != null) {
 fileMenu.add$javax_swing_JMenuItem(phgoExportImageMenuItem);
@@ -140631,7 +140768,7 @@ phgoSave.addActionListener$java_awt_event_ActionListener({
 actionPerformed$: function(e) { this.actionPerformed$java_awt_event_ActionEvent(e); },
 actionPerformed$java_awt_event_ActionEvent: function(e) {
 var bridge=window.__PHGOJalviewBridgeAPI;
-if (bridge && bridge.saveMSAStateManual) bridge.saveMSAStateManual().catch(function(error){ if (bridge && bridge.debug) bridge.debug("msa-save-failed", { message: bridge.formatValue ? bridge.formatValue(error) : String(error) }); });
+if (bridge && bridge.saveMSAStateManual) bridge.runWindowOperation("Saving MSA...",function(){return bridge.saveMSAStateManual();}).catch(function(error){ if (bridge && bridge.debug) bridge.debug("msa-save-failed", { message: bridge.formatValue ? bridge.formatValue(error) : String(error) }); });
 }
 });
 var phgoApply=Clazz_new_($I$(2).c$$S,["Apply"]);
@@ -140639,10 +140776,16 @@ phgoApply.addActionListener$java_awt_event_ActionListener({
 actionPerformed$: function(e) { this.actionPerformed$java_awt_event_ActionEvent(e); },
 actionPerformed$java_awt_event_ActionEvent: function(e) {
 var bridge=window.__PHGOJalviewBridgeAPI;
-if (bridge && bridge.applyMSASelection) bridge.applyMSASelection().catch(function(error){ if (bridge && bridge.debug) bridge.debug("msa-apply-failed", { message: bridge.formatValue ? bridge.formatValue(error) : String(error) }); });
+if (bridge && bridge.applyMSASelection) bridge.runWindowOperation("Applying MSA...",function(){return bridge.applyMSASelection();}).catch(function(error){ if (bridge && bridge.debug) bridge.debug("msa-apply-failed", { message: bridge.formatValue ? bridge.formatValue(error) : String(error) }); });
 }
 });
 fileMenu.addSeparator$();
+var phgoReset=Clazz_new_($I$(2).c$$S,["Reset MSA"]);
+phgoReset.addActionListener$java_awt_event_ActionListener({
+actionPerformed$: function(e) { this.actionPerformed$java_awt_event_ActionEvent(e); },
+actionPerformed$java_awt_event_ActionEvent: function(e) { window.__PHGOJalviewBridgeAPI.resetMSAState(); }
+});
+fileMenu.add$javax_swing_JMenuItem(phgoReset);
 fileMenu.add$javax_swing_JMenuItem(phgoSave);
 fileMenu.add$javax_swing_JMenuItem(phgoApply);
 }
@@ -141061,6 +141204,15 @@ Clazz_newMeth(C$, 'annotationPanelMenuItem_actionPerformed$java_awt_event_Action
 });
 
 Clazz_newMeth(C$, 'overviewMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["overviewMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz_newMeth(C$, 'sortPairwiseMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
@@ -141076,9 +141228,27 @@ Clazz_newMeth(C$, 'sortGroupMenuItem_actionPerformed$java_awt_event_ActionEvent'
 });
 
 Clazz_newMeth(C$, 'removeRedundancyMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["removeRedundancyMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz_newMeth(C$, 'pairwiseAlignmentMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["pairwiseAlignmentMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz_newMeth(C$, 'neighbourTreeMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
@@ -141094,6 +141264,15 @@ Clazz_newMeth(C$, 'renderGapsMenuItem_actionPerformed$java_awt_event_ActionEvent
 });
 
 Clazz_newMeth(C$, 'findMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["findMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz_newMeth(C$, 'abovePIDThreshold_actionPerformed$Z', function (selected) {
@@ -141133,6 +141312,15 @@ Clazz_newMeth(C$, 'createPNG$java_io_File', function (f) {
 });
 
 Clazz_newMeth(C$, 'font_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["font_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz_newMeth(C$, 'seqLimit_actionPerformed$java_awt_event_ActionEvent', function (e) {
@@ -141187,6 +141375,15 @@ Clazz_newMeth(C$, 'showTranslation_actionPerformed$jalview_analysis_GeneticCodeI
 });
 
 Clazz_newMeth(C$, 'featureSettings_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["featureSettings_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz_newMeth(C$, 'fetchSequence_actionPerformed$', function () {
@@ -141196,9 +141393,27 @@ Clazz_newMeth(C$, 'smoothFont_actionPerformed$java_awt_event_ActionEvent', funct
 });
 
 Clazz_newMeth(C$, 'annotationColour_actionPerformed$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["annotationColour_actionPerformed$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz_newMeth(C$, 'annotationColumn_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["annotationColumn_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz_newMeth(C$, 'associatedData_actionPerformed$java_awt_event_ActionEvent', function (e) {
@@ -141257,6 +141472,15 @@ Clazz_newMeth(C$, 'newView_actionPerformed$java_awt_event_ActionEvent', function
 });
 
 Clazz_newMeth(C$, 'textColour_actionPerformed$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["textColour_actionPerformed$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz_newMeth(C$, 'idRightAlign_actionPerformed$java_awt_event_ActionEvent', function (e) {
@@ -141275,6 +141499,15 @@ Clazz_newMeth(C$, 'pageSetup_actionPerformed$java_awt_event_ActionEvent', functi
 });
 
 Clazz_newMeth(C$, 'alignmentProperties$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["alignmentProperties$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz_newMeth(C$, 'expand_newalign$java_awt_event_ActionEvent', function (e) {
@@ -145946,6 +146179,15 @@ Clazz_newMeth(C$, 'printMenu_actionPerformed$java_awt_event_ActionEvent', functi
 });
 
 Clazz_newMeth(C$, 'font_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["font_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 });
 
 Clazz_newMeth(C$, 'distanceMenu_actionPerformed$java_awt_event_ActionEvent', function (e) {

@@ -1477,6 +1477,15 @@ this.viewport.firePropertyChange$S$O$O("alignment", null, this.viewport.getAlign
 });
 
 Clazz.newMeth(C$, 'findMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["findMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 Clazz.new_($I$(65));
 });
 
@@ -1550,6 +1559,15 @@ $I$(8).instance.gatherViews$jalview_gui_AlignFrame(this);
 });
 
 Clazz.newMeth(C$, 'font_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["font_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 Clazz.new_($I$(66).c$$jalview_gui_AlignmentPanel,[this.alignPanel]);
 });
 
@@ -1702,6 +1720,15 @@ return this.featureSettings;
 });
 
 Clazz.newMeth(C$, 'featureSettings_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["featureSettings_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 if (this.featureSettings != null ) {
 this.featureSettings.close$();
 this.featureSettings=null;
@@ -1727,6 +1754,15 @@ this.alignPanel.updateLayout$();
 });
 
 Clazz.newMeth(C$, 'alignmentProperties$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["alignmentProperties$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 var pane;
 var contents=Clazz.new_($I$(68).c$$jalview_datamodel_AlignmentI,[this.viewport.getAlignment$()]).formatAsHtml$();
 var content=$I$(11).formatMessage$S$OA("label.html_content", Clazz.array(java.lang.Object, -1, [contents.toString()]));
@@ -1747,6 +1783,15 @@ $I$(8).addInternalFrame$javax_swing_JInternalFrame$S$I$I(frame, $I$(11).formatMe
 });
 
 Clazz.newMeth(C$, 'overviewMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["overviewMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 if (this.alignPanel.overviewPanel != null ) {
 return;
 }var frame=Clazz.new_($I$(73));
@@ -1776,14 +1821,41 @@ frame.addKeyListener$java_awt_event_KeyListener(this.getKeyListeners$()[0]);
 });
 
 Clazz.newMeth(C$, 'textColour_actionPerformed$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["textColour_actionPerformed$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 Clazz.new_($I$(77)).chooseColour$jalview_gui_AlignmentPanel$jalview_datamodel_SequenceGroup(this.alignPanel, null);
 });
 
 Clazz.newMeth(C$, 'annotationColour_actionPerformed$', function () {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["annotationColour_actionPerformed$"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 Clazz.new_($I$(78).c$$jalview_gui_AlignViewport$jalview_gui_AlignmentPanel,[this.viewport, this.alignPanel]);
 });
 
 Clazz.newMeth(C$, 'annotationColumn_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["annotationColumn_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 Clazz.new_($I$(79).c$$jalview_gui_AlignViewport$jalview_gui_AlignmentPanel,[this.viewport, this.alignPanel]);
 });
 
@@ -1867,6 +1939,15 @@ this.alignPanel.paintAlignment$Z$Z(true, false);
 });
 
 Clazz.newMeth(C$, 'removeRedundancyMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["removeRedundancyMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 if ($I$(10).isJS$()) {
 return;
 }
@@ -1874,6 +1955,15 @@ Clazz.new_($I$(85).c$$jalview_gui_AlignmentPanel$jalview_gui_AlignFrame,[this.al
 });
 
 Clazz.newMeth(C$, 'pairwiseAlignmentMenuItem_actionPerformed$java_awt_event_ActionEvent', function (e) {
+var phgoNativeWindowAction=window.__PHGOJalviewBridgeAPI;
+if(phgoNativeWindowAction && !phgoNativeWindowAction.nativeWindowOpening) {
+var owner=this, params=arguments;
+phgoNativeWindowAction.runWindowOperation("Loading...",function(){
+phgoNativeWindowAction.nativeWindowOpening=true;
+try { return owner["pairwiseAlignmentMenuItem_actionPerformed$java_awt_event_ActionEvent"].apply(owner,params); } finally { phgoNativeWindowAction.nativeWindowOpening=false; }
+}).catch(function(error){phgoNativeWindowAction.debug("window-open-failed",{message:String(error)});});
+return;
+}
 if ($I$(10).isJS$()) {
 return;
 }

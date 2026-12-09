@@ -449,7 +449,7 @@ const handleDownloadPatchedLegacy = `  const handleDownload = useCallback(async 
     doc.save("phylotree.pdf");
   }, []);`;
 
-const handleDownloadPatched = `  const handleDownload = useCallback(async (format) => {
+const handleDownloadBeforeLoading = `  const handleDownload = useCallback(async (format) => {
     if (!svgRef.current) return;
     const svgEl = svgRef.current;
     const { svgString, width, height } = buildExportSVG(svgEl, 800, 600, exportLongEdgeRef.current);
@@ -511,6 +511,11 @@ const handleDownloadPatched = `  const handleDownload = useCallback(async (forma
     doc.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, mmW, mmH);
     doc.save("phylotree.pdf");
   }, []);`;
+
+const handleDownloadPatched = handleDownloadBeforeLoading
+  .replace('    const { svgString, width, height } = buildExportSVG(svgEl, 800, 600, exportLongEdgeRef.current);\n', '')
+  .replace('await exportTree({ format, svgString, width, height, baseName: "phylotree" });', 'await exportTree({ format, prepare: () => buildExportSVG(svgEl, 800, 600, exportLongEdgeRef.current), baseName: "phylotree" });')
+  .replace('    if (format === "svg") {', '    const { svgString, width, height } = buildExportSVG(svgEl, 800, 600, exportLongEdgeRef.current);\n    if (format === "svg") {');
 
 const handleDownloadOriginalCJS = handleDownloadOriginal.replace(
   '  const handleDownload = useCallback(async (format) => {',
@@ -1627,6 +1632,8 @@ for (const file of files) {
   const exportBridgeOriginal = isCJS ? handleDownloadOriginalCJS : handleDownloadOriginal;
   const exportBridgeLegacy = isCJS ? handleDownloadPatchedLegacyCJS : handleDownloadPatchedLegacy;
   const exportBridgePatched = isCJS ? handleDownloadPatchedCJS : handleDownloadPatched;
+  const beforeLoading = isCJS ? handleDownloadBeforeLoading.replace('  const handleDownload = useCallback(', '  const handleDownload = (0, import_react.useCallback)(') : handleDownloadBeforeLoading;
+  if (text.includes(beforeLoading)) text = text.replace(beforeLoading, () => exportBridgePatched);
   if (text.includes(exportBridgePatched) && text.includes('exportLongEdgeRef.current')) {
     console.log(`Reactree export bridge already present: ${file}`);
   } else if (text.includes(exportBridgeLegacy)) {
