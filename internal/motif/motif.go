@@ -66,6 +66,11 @@ func parse(input string) []token {
 			i += 3
 			continue
 		}
+		if c == '.' && i+1 < len(runes) && runes[i+1] == '.' {
+			tokens = append(tokens, token{kind: 'g'})
+			i += 2
+			continue
+		}
 		switch c {
 		case 'X', 'x':
 			tokens = append(tokens, token{kind: 'x'})
@@ -135,6 +140,11 @@ func parseCandidate(input string) []token {
 			i += 2
 			continue
 		}
+		if r == '.' && i+1 < len(runes) && runes[i+1] == '.' {
+			out = append(out, token{kind: 'g'})
+			i++
+			continue
+		}
 		switch r {
 		case 'X', 'x':
 			out = append(out, token{kind: 'x'})
@@ -171,6 +181,19 @@ func matchFrom(tokens []token, ti int, text []rune, pos int, memo map[matchState
 		return result
 	}
 	t := tokens[ti]
+	if t.kind == 'g' {
+		for next := pos; next <= len(text); next++ {
+			if next > pos && text[next-1] != '-' && text[next-1] != '.' {
+				break
+			}
+			if end := matchFrom(tokens, ti+1, text, next, memo); end >= 0 {
+				memo[state] = end
+				return end
+			}
+		}
+		memo[state] = -1
+		return -1
+	}
 	if t.kind == '*' {
 		for next := pos; next <= len(text); next++ {
 			if end := matchFrom(tokens, ti+1, text, next, memo); end >= 0 {
@@ -212,6 +235,17 @@ func matchCandidate(tokens []token, text []rune, pos int) int {
 		return pos
 	}
 	t := tokens[0]
+	if t.kind == 'g' {
+		for next := pos; next <= len(text); next++ {
+			if next > pos && text[next-1] != '-' && text[next-1] != '.' {
+				break
+			}
+			if end := matchCandidate(tokens[1:], text, next); end >= 0 {
+				return end
+			}
+		}
+		return -1
+	}
 	if t.kind == '*' {
 		for next := pos; next <= len(text); next++ {
 			if end := matchCandidate(tokens[1:], text, next); end >= 0 {

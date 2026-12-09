@@ -40,6 +40,23 @@ func TestEllipsisMatchesAnyLengthSequence(t *testing.T) {
 	}
 }
 
+func TestDoubleDotMatchesOnlyGapRuns(t *testing.T) {
+	tests := []struct {
+		sequence string
+		want     bool
+	}{
+		{"NWYCY", true},
+		{"N--W...Y.C--Y", true},
+		{"NAAW.Y.CY", false},
+	}
+	for _, test := range tests {
+		got := len(MatchingIndexes(test.sequence, []string{"N..W..Y..C..Y"})) == 1
+		if got != test.want {
+			t.Errorf("motif against %q = %v, want %v", test.sequence, got, test.want)
+		}
+	}
+}
+
 func TestAllMatchedRequiresEveryMotifIndex(t *testing.T) {
 	tests := []struct {
 		matches string

@@ -77,6 +77,9 @@ const cases = [
   ["EXXR...P(E/F)R...R", "EXXRPERR", [0, 7]],
   ["ABC...XYZ", "ZZABC---XYZYY", [2, 10]],
   ["EXXR...P(E/F)R...R", "EXXRQQPDRR", null],
+  ["N..W..Y..C..Y", "NWYCY", [0, 4]],
+  ["N..W..Y..C..Y", "N--W...Y.C--Y", [0, 12]],
+  ["N..W..Y..C..Y", "NAAW.Y.CY", null],
 ];
 
 for (const [motif, sequence, expected] of cases) {
@@ -94,6 +97,8 @@ assert.equal(matchToken(parse("X")[0], "-", 0), false);
 assert.equal(matchToken(parse("-")[0], ".", 0), true);
 assert.equal(parse("A...B")[1].kind, "many");
 assert.equal(Finder.phgoHasVariableSpan$OA(parse("A...B")), true);
+assert.equal(parse("A..B")[1].kind, "gapMany");
+assert.equal(Finder.phgoHasVariableSpan$OA(parse("A..B")), true);
 assert.equal(Finder.phgoHasVariableSpan$OA(parse("AXB")), false);
 
 const results = {

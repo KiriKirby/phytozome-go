@@ -242,6 +242,68 @@ func TestMegaPHGORuntimeDesktop4CLProteinClustalWMLOrderProbe(t *testing.T) {
 	}
 }
 
+func TestMegaPHGORuntimeDesktopProteinMUSCLEAlignmentProbe(t *testing.T) {
+	if strings.TrimSpace(os.Getenv("PHYTOZOME_RUN_MEGAPHGO_RUNTIME")) == "" {
+		t.Skip("set PHYTOZOME_RUN_MEGAPHGO_RUNTIME=1 to run the real mega-phgo-runtime probe")
+	}
+	fastaPath := strings.TrimSpace(os.Getenv("PHYTOZOME_MEGAPHGO_FASTA"))
+	if fastaPath == "" {
+		t.Skip("set PHYTOZOME_MEGAPHGO_FASTA to run the real protein alignment comparison")
+	}
+	data, err := os.ReadFile(fastaPath)
+	if err != nil {
+		t.Fatalf("read real FASTA %s: %v", fastaPath, err)
+	}
+	sources := rowSourcesFromFASTAForTest(t, string(data))
+	if len(sources) < 2 {
+		t.Fatalf("real FASTA should contain at least two records, got %d", len(sources))
+	}
+	appRoot := repoRootForRuntimeProbeTest(t)
+	oldWD, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("get working dir: %v", err)
+	}
+	if err := os.Chdir(appRoot); err != nil {
+		t.Fatalf("switch to runtime app root %s: %v", appRoot, err)
+	}
+	defer func() {
+		if err := os.Chdir(oldWD); err != nil {
+			t.Fatalf("restore working dir %s: %v", oldWD, err)
+		}
+	}()
+
+	now := time.Now()
+	records, meta, err := BuildInput(sources, "label_name", "protein-muscle-probe", now)
+	if err != nil {
+		t.Fatalf("BuildInput returned error: %v", err)
+	}
+	settings := DefaultTreeSettings()
+	settings.AlignmentMethod = AlignmentMUSCLE
+	plan, err := BuildRunPlan("protein-muscle-probe", "run1", filepath.Join(t.TempDir(), "tree"), settings, SequenceProtein, records, meta, "", "", now)
+	if err != nil {
+		t.Fatalf("BuildRunPlan returned error: %v", err)
+	}
+	result, err := RunPlanWithRuntime(context.Background(), plan, RuntimeOptions{})
+	if err != nil {
+		t.Fatalf("RunPlanWithRuntime returned error: %v\nartifacts: %s\n%s", err, result.ArtifactDir, runtimeProbeDebugText(result.ArtifactDir))
+	}
+	aligned := alignedSequencesForTest(t, result.Plan.AlignedFASTA)
+	if len(aligned) != len(records) {
+		t.Fatalf("MUSCLE aligned %d of %d input sequences", len(aligned), len(records))
+	}
+	for index, sequence := range aligned {
+		ungapped := strings.NewReplacer("-", "", ".", "").Replace(sequence)
+		want := trimTerminalStars(sanitizeFASTASequence(records[index].Sequence))
+		if ungapped != want {
+			t.Fatalf("MUSCLE changed residues for input %d (%s): got %d ungapped residues, want %d", index+1, records[index].DisplayName, len(ungapped), len(want))
+		}
+	}
+	if strings.TrimSpace(result.Plan.Newick) == "" {
+		t.Fatalf("runtime Newick output is empty")
+	}
+	t.Logf("MUSCLE aligned %d protein sequences; ungapped residues match all inputs", len(records))
+}
+
 func TestMegaPHGORuntimeProteinStopCodonProbeTrimsOnlyTerminalStops(t *testing.T) {
 	if strings.TrimSpace(os.Getenv("PHYTOZOME_RUN_MEGAPHGO_RUNTIME")) == "" {
 		t.Skip("set PHYTOZOME_RUN_MEGAPHGO_RUNTIME=1 to run the real mega-phgo-runtime probe")

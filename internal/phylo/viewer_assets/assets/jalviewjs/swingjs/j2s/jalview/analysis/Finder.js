@@ -446,6 +446,11 @@ if (tokens.length == 0 || tokens[tokens.length - 1].kind != "many") tokens.push(
 i += 3;
 continue;
 }
+if (c == "." && source.charAt(i + 1) == ".") {
+tokens.push({kind:"gapMany"});
+i += 2;
+continue;
+}
 if (c == "X" || c == "x") { tokens.push({kind:"any"}); i++; continue; }
 if (c == "-" || c == "－" || c == "−") { tokens.push({kind:"gap"}); i++; continue; }
 var close=null;
@@ -488,6 +493,14 @@ if (spanResult >= 0) return spanResult;
 }
 return -1;
 }
+  if (token.kind == "gapMany") {
+  for (var gapEnd=position; gapEnd <= text.length; gapEnd++) {
+  if (gapEnd > position && !C$.phgoGapCharacter$C(text.charAt(gapEnd - 1))) break;
+  var gapResult=visit(tokenIndex + 1, gapEnd);
+  if (gapResult >= 0) return gapResult;
+  }
+  return -1;
+  }
 if (position >= text.length) return -1;
 var current=text.charAt(position);
 if (token.kind == "alternatives") {
@@ -514,7 +527,7 @@ return visit(0, start);
 
 Clazz.newMeth(C$, 'matchPhgoTokenAt$O$S$I', function (token, text, start) {
 if (token == null || text == null || start < 0 || start >= text.length) return false;
-if (token.kind == "many") return false;
+if (token.kind == "many" || token.kind == "gapMany") return false;
 if (token.kind == "alternatives") {
 for (var i=0; i < token.candidates.length; i++) {
 if (C$.matchPhgoCandidate$OA$S$I(token.candidates[i], text, start) == start + 1) return true;
@@ -538,6 +551,14 @@ if (spanResult >= 0) return memo[key]=spanResult;
 }
 return memo[key]=-1;
 }
+  if (token.kind == "gapMany") {
+  for (var gapEnd=currentPosition; gapEnd <= text.length; gapEnd++) {
+  if (gapEnd > currentPosition && !C$.phgoGapCharacter$C(text.charAt(gapEnd - 1))) break;
+  var gapResult=visit(currentTokenIndex + 1, gapEnd);
+  if (gapResult >= 0) return memo[key]=gapResult;
+  }
+  return memo[key]=-1;
+  }
 if (currentPosition >= text.length) return memo[key]=-1;
 if (token.kind == "alternatives") {
 for (var i=0; i < token.candidates.length; i++) {
@@ -556,7 +577,7 @@ return visit(tokenIndex, position);
 
 Clazz.newMeth(C$, 'phgoHasVariableSpan$OA', function (tokens) {
 if (tokens == null) return false;
-for (var i=0; i < tokens.length; i++) if (tokens[i] != null && tokens[i].kind == "many") return true;
+  for (var i=0; i < tokens.length; i++) if (tokens[i] != null && (tokens[i].kind == "many" || tokens[i].kind == "gapMany")) return true;
 return false;
 }, 1);
 
