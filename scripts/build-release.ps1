@@ -240,12 +240,7 @@ Website:
             throw "Windows release is missing required window/tab setting: $requiredConfig"
         }
     }
-    foreach ($requiredConfig in @('mouse_scroll_alternate_buffer_emulation = 1')) {
-        if (-not $windowsConfig.Contains($requiredConfig)) {
-            throw "Windows release is missing required scroll-emulation setting: $requiredConfig"
-        }
-    }
-    foreach ($forbiddenConfig in @('max_fps = 120', 'alternate_buffer_wheel_scroll_speed')) {
+    foreach ($forbiddenConfig in @('max_fps = 120', 'alternate_buffer_wheel_scroll_speed', 'mouse_scroll_alternate_buffer_emulation')) {
         if ($windowsConfig.Contains($forbiddenConfig)) {
             throw "Windows release contains fixed/obsolete display setting: $forbiddenConfig"
         }

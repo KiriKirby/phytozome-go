@@ -90,15 +90,15 @@ foreach ($requiredConfig in @(
         throw "Generated WezTerm config is missing required window/tab setting: $requiredConfig"
     }
 }
-foreach ($requiredConfig in @('mouse_scroll_alternate_buffer_emulation = 1')) {
-    if (-not $generatedConfig.Contains($requiredConfig)) {
-        throw "Generated WezTerm config is missing required scroll-emulation setting: $requiredConfig"
-    }
-}
-foreach ($forbiddenConfig in @('max_fps = 120', 'alternate_buffer_wheel_scroll_speed')) {
+foreach ($forbiddenConfig in @('max_fps = 120', 'alternate_buffer_wheel_scroll_speed', 'mouse_scroll_alternate_buffer_emulation')) {
     if ($generatedConfig.Contains($forbiddenConfig)) {
         throw "Generated WezTerm config contains fixed/obsolete display setting: $forbiddenConfig"
     }
+}
+$weztermPath = Join-Path $bundleDir "wezterm.bin"
+$configProbeOutput = & $weztermPath --config-file $generatedConfigPath show-keys 2>&1
+if ($LASTEXITCODE -ne 0 -or ($configProbeOutput -join "`n") -match 'Configuration Error|not a valid Config field|deprecated') {
+    throw "Bundled WezTerm rejected generated config: $($configProbeOutput -join "`n")"
 }
 Remove-Item -LiteralPath (Join-Path $bundleDir "phytozome-go-window-icon.png") -Force -ErrorAction SilentlyContinue
 & (Join-Path $PSScriptRoot "update-windows-icon.ps1") -SmallSource "docs\logo3small.png" -LargeSource "docs\logo3large.png"
