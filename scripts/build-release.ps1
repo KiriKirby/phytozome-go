@@ -8,7 +8,7 @@
 param(
     [string]$BuildVersion = "",
     [string]$WezTermVersion = "latest",
-    [string]$WindowsWezTermVersion = "main",
+    [string]$WindowsWezTermVersion = "phgo-release:latest",
     [switch]$SkipTests,
     [switch]$SkipVet,
     [switch]$SkipBuildCheck,
@@ -240,7 +240,12 @@ Website:
             throw "Windows release is missing required window/tab setting: $requiredConfig"
         }
     }
-    foreach ($forbiddenConfig in @('max_fps = 120')) {
+    foreach ($requiredConfig in @('mouse_scroll_alternate_buffer_emulation = 1')) {
+        if (-not $windowsConfig.Contains($requiredConfig)) {
+            throw "Windows release is missing required scroll-emulation setting: $requiredConfig"
+        }
+    }
+    foreach ($forbiddenConfig in @('max_fps = 120', 'alternate_buffer_wheel_scroll_speed')) {
         if ($windowsConfig.Contains($forbiddenConfig)) {
             throw "Windows release contains fixed/obsolete display setting: $forbiddenConfig"
         }

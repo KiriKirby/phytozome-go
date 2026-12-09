@@ -417,7 +417,7 @@ return {
   enable_scroll_bar = false,
   scrollback_lines = 5000,
   scroll_to_bottom_on_input = true,
-  alternate_buffer_wheel_scroll_speed = 1,
+  mouse_scroll_alternate_buffer_emulation = 1,
   mouse_wheel_scrolls_tabs = false,
   bypass_mouse_reporting_modifiers = 'CTRL',
 

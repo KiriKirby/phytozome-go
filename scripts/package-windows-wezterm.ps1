@@ -90,7 +90,12 @@ foreach ($requiredConfig in @(
         throw "Generated WezTerm config is missing required window/tab setting: $requiredConfig"
     }
 }
-foreach ($forbiddenConfig in @('max_fps = 120')) {
+foreach ($requiredConfig in @('mouse_scroll_alternate_buffer_emulation = 1')) {
+    if (-not $generatedConfig.Contains($requiredConfig)) {
+        throw "Generated WezTerm config is missing required scroll-emulation setting: $requiredConfig"
+    }
+}
+foreach ($forbiddenConfig in @('max_fps = 120', 'alternate_buffer_wheel_scroll_speed')) {
     if ($generatedConfig.Contains($forbiddenConfig)) {
         throw "Generated WezTerm config contains fixed/obsolete display setting: $forbiddenConfig"
     }
