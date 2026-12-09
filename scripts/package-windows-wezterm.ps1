@@ -95,13 +95,25 @@ foreach ($forbiddenConfig in @('max_fps = 120', 'alternate_buffer_wheel_scroll_s
         throw "Generated WezTerm config contains fixed/obsolete display setting: $forbiddenConfig"
     }
 }
-$weztermPath = Join-Path $bundleDir "wezterm.bin"
 $probeDir = Join-Path ([System.IO.Path]::GetTempPath()) ("phgo-wezterm-config-probe-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $probeDir | Out-Null
 try {
+    foreach ($runtimeFile in Get-ChildItem -LiteralPath $bundleDir -File) {
+        $targetName = $null
+        switch ($runtimeFile.Name.ToLowerInvariant()) {
+            "wezterm.bin" { $targetName = "wezterm-gui.exe"; break }
+            "wezterm-mux-server.bin" { $targetName = "wezterm-mux-server.exe"; break }
+            "openconsole.bin" { $targetName = "OpenConsole.exe"; break }
+            default { if ($runtimeFile.Extension -ieq ".dll") { $targetName = $runtimeFile.Name } }
+        }
+        if ($targetName) {
+            Copy-Item -LiteralPath $runtimeFile.FullName -Destination (Join-Path $probeDir $targetName)
+        }
+    }
     $probeStdout = Join-Path $probeDir "stdout.txt"
     $probeStderr = Join-Path $probeDir "stderr.txt"
-    $probeProcess = Start-Process -FilePath $weztermPath -ArgumentList @("--config-file", $generatedConfigPath, "show-keys") -RedirectStandardOutput $probeStdout -RedirectStandardError $probeStderr -PassThru -Wait -WindowStyle Hidden
+    $probeExecutable = Join-Path $probeDir "wezterm-gui.exe"
+    $probeProcess = Start-Process -FilePath $probeExecutable -ArgumentList @("--config-file", $generatedConfigPath, "show-keys") -WorkingDirectory $bundleDir -RedirectStandardOutput $probeStdout -RedirectStandardError $probeStderr -PassThru -Wait -WindowStyle Hidden
     $probeOutput = @((Get-Content -LiteralPath $probeStdout -Raw -ErrorAction SilentlyContinue), (Get-Content -LiteralPath $probeStderr -Raw -ErrorAction SilentlyContinue)) -join "`n"
     if ($probeProcess.ExitCode -ne 0 -or $probeOutput -match 'Configuration Error|not a valid Config field|deprecated') {
         throw "Bundled WezTerm rejected generated config (exit $($probeProcess.ExitCode)): $probeOutput"
