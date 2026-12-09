@@ -100,7 +100,11 @@ try {
         throw "PHgo release asset SHA-256 mismatch for ${assetName}: expected $expectedHash, got $actualHash."
     }
 
-    Expand-Archive -LiteralPath $archivePath -DestinationPath $extractDir -Force
+    # Extract into the fresh GUID work directory with the .NET Framework
+    # compatible overload. Some installed Archive modules call the newer
+    # three-argument overload that Windows PowerShell 5.1 cannot provide.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $extractDir)
     Remove-Item -LiteralPath $preparedDir -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force -Path $preparedDir | Out-Null
     foreach ($name in $requiredFiles) {
