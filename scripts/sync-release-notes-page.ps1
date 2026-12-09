@@ -24,7 +24,30 @@ if (-not (Test-Path -LiteralPath $targetPath -PathType Leaf)) {
 # Keep the response as a single JSON document for ConvertFrom-Json.  The
 # repository's release log is well below GitHub's maximum 100 records here;
 # the former --paginate invocation concatenated separate page documents.
-$releaseJson = gh api "repos/KiriKirby/phytozome-go/releases?per_page=100"
+$releaseProcessInfo = New-Object System.Diagnostics.ProcessStartInfo
+$releaseProcessInfo.FileName = (Get-Command gh -ErrorAction Stop).Source
+$releaseProcessInfo.Arguments = 'api repos/KiriKirby/phytozome-go/releases?per_page=100'
+$releaseProcessInfo.UseShellExecute = $false
+$releaseProcessInfo.CreateNoWindow = $true
+$releaseProcessInfo.RedirectStandardOutput = $true
+$releaseProcessInfo.RedirectStandardError = $true
+# GitHub CLI emits UTF-8. Windows PowerShell otherwise decodes native output
+# using its legacy console code page, corrupting some release-body characters
+# into JSON delimiters. Decode explicitly before parsing.
+$releaseProcessInfo.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
+$releaseProcessInfo.StandardErrorEncoding = New-Object System.Text.UTF8Encoding($false)
+$releaseProcess = [System.Diagnostics.Process]::Start($releaseProcessInfo)
+try {
+    $outputTask = $releaseProcess.StandardOutput.ReadToEndAsync()
+    $errorTask = $releaseProcess.StandardError.ReadToEndAsync()
+    $releaseProcess.WaitForExit()
+    $releaseJson = $outputTask.Result
+    if ($releaseProcess.ExitCode -ne 0) {
+        throw "GitHub release history request failed: $($errorTask.Result)"
+    }
+} finally {
+    $releaseProcess.Dispose()
+}
 $releases = $releaseJson | ConvertFrom-Json
 
 function Normalize-Text {
