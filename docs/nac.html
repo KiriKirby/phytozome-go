@@ -7,6 +7,11 @@
 
 <body bgcolor="#FFFFFF">
 
+<p>MSA vivid text colours and immediate feature deletion</p>
+<p>Improve MSA Colour Text on white with higher saturation and at least 7:1 contrast. Preserve the residue categories and hue families of Jalview schemes, including Clustal X and Zappo. Neutral/uncoloured and near-black entries reach pure black; gaps remain black. Background-box palettes and saved original scheme data stay unchanged. Live rendering, saved-state restoration, export preview and SVG/PNG/PDF use the same conversion.</p>
+<p>Fix stale feature names and checkboxes after deleting the final feature in the open Feature Settings window. Clear obsolete SwingJS table rows when the model changes, cancel active cell editing and rebuild the current feature table immediately.</p>
+<p>Update source and website documentation with Jalview palette and WCAG enhanced-contrast references. Validation includes sampled RGB contrast/saturation checks, real Edge Clustal/Zappo native-painter versus export comparison and Save/reopen, a 43-sequence snapshot with duplicate-name feature ownership, deleting the final feature without reopening, and successful SVG/PNG/PDF exports. Standard release validation also runs the complete Go test, vet and build checks.</p>
+<p>&nbsp;</p>
 <p>Canvas/MSA identity, state and export reliability</p>
 <p>Fix Canvas/tree/MSA sequence identity after inserting rows, restore deterministic Canvas/row ordering, and reset all MSA edits and settings on tree refresh. Reject Save/Apply from obsolete MSA pages.</p>
 <p>Preserve feature ownership, colours, gradients, visibility and order through save/restore. Add feature rename/delete, Reset MSA, Ctrl+S/Ctrl+R and single-row Space/F2. Remove Print and the two sequence-hiding menu actions. Repair missing SwingJS dialog controls.</p>
