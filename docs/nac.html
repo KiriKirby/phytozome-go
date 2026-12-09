@@ -7,6 +7,12 @@
 
 <body bgcolor="#FFFFFF">
 
+<p>Canvas/MSA identity, state and export reliability</p>
+<p>Fix Canvas/tree/MSA sequence identity after inserting rows, restore deterministic Canvas/row ordering, and reset all MSA edits and settings on tree refresh. Reject Save/Apply from obsolete MSA pages.</p>
+<p>Preserve feature ownership, colours, gradients, visibility and order through save/restore. Add feature rename/delete, Reset MSA, Ctrl+S/Ctrl+R and single-row Space/F2. Remove Print and the two sequence-hiding menu actions. Repair missing SwingJS dialog controls.</p>
+<p>Improve Colour Text readability on white while retaining background-box palettes; gaps are black in the live view and exports. Correct feature-legend text measurement. Add loading shields and duplicate-request locks to dialogs and exports. Bound tree PNG memory, batch PDF rendering, preserve Unicode labels and fit oversized figures within PDF page limits. Rebuild the dedicated MSA PDF module during standard builds.</p>
+<p>Validation: complete Go tests, go vet, frontend tests, real Edge SVG/PNG/PDF downloads and rendered PDF inspection. An isolated 43-sequence snapshot retained duplicate-name feature ownership; a real MEGA refresh with an appended row verified all 44 source sequences. Wide 50000-by-2000 tree exports passed PNG/PDF stress and duplicate-lock checks.</p>
+<p>&nbsp;</p>
 <p>phytozome GO v20261209T121325Z</p>
 <p>Fix a Windows startup configuration error across bundled WezTerm versions. Generated config leaves alternate-screen wheel behavior to the WezTerm default for compatibility. Windows packaging now validates config parsing using the same renamed executable and runtime files as the actual launcher.</p>
 <p>&nbsp;</p>
