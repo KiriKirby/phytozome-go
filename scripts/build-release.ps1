@@ -329,7 +329,14 @@ Website:
     )
     $hashLines = foreach ($asset in $assets) {
         $item = Get-Item -LiteralPath $asset
-        $hash = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        $hashStream = [System.IO.File]::OpenRead($item.FullName)
+        $hashAlgorithm = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $hash = [BitConverter]::ToString($hashAlgorithm.ComputeHash($hashStream)).Replace("-", "").ToLowerInvariant()
+        } finally {
+            $hashAlgorithm.Dispose()
+            $hashStream.Dispose()
+        }
         "$hash  $($item.Name)"
     }
     $hashLines | Set-Content -LiteralPath "bin\SHA256SUMS.txt" -Encoding ASCII

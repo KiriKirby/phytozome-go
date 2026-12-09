@@ -88,7 +88,14 @@ try {
         throw "SHA256SUMS.txt does not contain $assetName for PHgo release $resolvedTag."
     }
     $expectedHash = ([Regex]::Match($sumLine, '^([0-9a-fA-F]{64})')).Groups[1].Value.ToLowerInvariant()
-    $actualHash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $hashStream = [System.IO.File]::OpenRead($archivePath)
+    $hashAlgorithm = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $actualHash = [BitConverter]::ToString($hashAlgorithm.ComputeHash($hashStream)).Replace("-", "").ToLowerInvariant()
+    } finally {
+        $hashAlgorithm.Dispose()
+        $hashStream.Dispose()
+    }
     if ($actualHash -ne $expectedHash) {
         throw "PHgo release asset SHA-256 mismatch for ${assetName}: expected $expectedHash, got $actualHash."
     }
