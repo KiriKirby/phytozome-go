@@ -60,7 +60,7 @@ function Invoke-RuntimeProbe {
     }
 }
 
-function Assert-Runtime {
+function Assert-RuntimeFiles {
     param(
         [string]$RuntimePath,
         [string]$Executable,
@@ -78,6 +78,18 @@ function Assert-Runtime {
     if (-not (Test-Path -LiteralPath $muscleExe -PathType Leaf)) {
         throw "Missing runtime-owned MUSCLE executable: $muscleExe"
     }
+}
+
+function Assert-Runtime {
+    param(
+        [string]$RuntimePath,
+        [string]$Executable,
+        [string]$MuscleExecutable
+    )
+
+    Assert-RuntimeFiles -RuntimePath $RuntimePath -Executable $Executable -MuscleExecutable $MuscleExecutable
+    $runtimeExe = Join-Path $RuntimePath $Executable
+    $muscleExe = Join-Path $RuntimePath $MuscleExecutable
     $probe = Invoke-RuntimeProbe -Executable $runtimeExe -MuscleExecutable $muscleExe
     if ($probe.ExitCode -ne 0 -or $probe.Output -notmatch "mega-phgo-runtime") {
         throw "Invalid mega-phgo-runtime executable. The file must be the PHgo custom runtime and respond to --phgo-runtime-probe: $runtimeExe"
@@ -99,12 +111,22 @@ $macRuntime = Join-Path $runtimeRoot "macos-amd64\runtime"
 
 Assert-Runtime -RuntimePath $windowsRuntime -Executable "mega-phgo-runtime.bin" -MuscleExecutable "muscleWin64.bin"
 if (Test-RuntimeExecutable -RuntimePath $linuxRuntime -Executable "mega-phgo-runtime") {
-    Assert-Runtime -RuntimePath $linuxRuntime -Executable "mega-phgo-runtime" -MuscleExecutable "muscleUnix64.exe"
+    if ($env:OS -eq "Windows_NT") {
+        Assert-RuntimeFiles -RuntimePath $linuxRuntime -Executable "mega-phgo-runtime" -MuscleExecutable "muscleUnix64.exe"
+        Write-Host "Verified linux-amd64 mega-phgo-runtime files; native probing requires Linux."
+    } else {
+        Assert-Runtime -RuntimePath $linuxRuntime -Executable "mega-phgo-runtime" -MuscleExecutable "muscleUnix64.exe"
+    }
 } else {
     Write-Host "Skipping linux-amd64 mega-phgo-runtime validation because no built runtime is present."
 }
 if (Test-RuntimeExecutable -RuntimePath $macRuntime -Executable "mega-phgo-runtime") {
-    Assert-Runtime -RuntimePath $macRuntime -Executable "mega-phgo-runtime" -MuscleExecutable "muscledarwin64"
+    if ($env:OS -eq "Windows_NT") {
+        Assert-RuntimeFiles -RuntimePath $macRuntime -Executable "mega-phgo-runtime" -MuscleExecutable "muscledarwin64"
+        Write-Host "Verified macos-amd64 mega-phgo-runtime files; native probing requires macOS."
+    } else {
+        Assert-Runtime -RuntimePath $macRuntime -Executable "mega-phgo-runtime" -MuscleExecutable "muscledarwin64"
+    }
 } else {
     Write-Host "Skipping macos-amd64 mega-phgo-runtime validation because no built runtime is present."
 }

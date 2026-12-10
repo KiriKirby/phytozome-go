@@ -38,6 +38,7 @@
   - all desktop release assets should use the bundled `WezTerm` runtime model instead of shipping bare `linux` or `darwin` binaries
   - macOS release artifacts should be normal app bundles packaged as archives containing `phytozome GO.app`, not raw `darwin` executables
   - `scripts/prepare-mega-phgo-runtime-release.ps1` downloads the immutable component release pinned in `internal/megaphgo/runtime-release.json`, checks SHA-256 and stages the archives under `assets/mega-phgo-runtime/<platform>/runtime/`. Each populated runtime directory must contain the PHgo executable and its paired MUSCLE binary (`muscleWin64.bin` or `muscleUnix64.exe`).
+  - Runtime probes must execute only on their native operating system. Windows release preparation probes the Windows runtime and validates Linux/macOS runtime file pairs without trying to execute foreign binaries; native Linux runtime behavior is checked on Linux.
   - Windows release packaging copies the runtime files beside the app binary; Linux packaging includes them under `mega-phgo-runtime/` beside `core.bin`. Both runtime archives are downloaded from the separate component release during packaging and the app bundle runs without a runtime download step.
   - Linux amd64 bundles include the pinned Linux PHgo runtime and runtime-owned MUSCLE binary under `mega-phgo-runtime/`; macOS remains unsupported for system-tree until a matching native runtime is published.
   - Never use MUSCLE-only folders, MEGA-CC binaries, installed MEGA files, or renamed placeholders to satisfy runtime packaging validation.
