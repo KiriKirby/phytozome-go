@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	releaseDownloadBaseURL = "https://github.com/KiriKirby/phytozome-go/releases/download"
+	releaseDownloadBaseURL = "https://github.com/KiriKirby/phytozome-go-mega-phgo-runtime/releases/download"
 	envDownloadURL         = "PHYTOZOME_GO_MEGAPHGO_RUNTIME_URL"
 	RuntimeExecutable      = "mega-phgo-runtime"
 	MuscleExecutable       = "runtime-owned MUSCLE"
@@ -88,10 +88,10 @@ func ToolsDir() (string, error) {
 }
 
 func bundledRuntimeSupportError() error {
-	if runtime.GOOS == "windows" && runtime.GOARCH == "amd64" {
+	if runtime.GOARCH == "amd64" && (runtime.GOOS == "windows" || runtime.GOOS == "linux") {
 		return nil
 	}
-	return fmt.Errorf("PHgo system-tree is currently supported only in the Windows amd64 release because mega-phgo-runtime is bundled only there; %s/%s is not supported", runtime.GOOS, runtime.GOARCH)
+	return fmt.Errorf("PHgo system-tree is currently supported only on Windows and Linux amd64; %s/%s is not supported", runtime.GOOS, runtime.GOARCH)
 }
 
 func EnsureRuntimeAvailable(required ...string) error {
@@ -689,8 +689,12 @@ func runtimeAssetPlatform() (string, error) {
 		if runtime.GOARCH == "amd64" {
 			return "windows-amd64", nil
 		}
+	case "linux":
+		if runtime.GOARCH == "amd64" {
+			return "linux-amd64", nil
+		}
 	}
-	return "", fmt.Errorf("PHgo tree runtime package is currently published only for Windows amd64; %s/%s is not supported", runtime.GOOS, runtime.GOARCH)
+	return "", fmt.Errorf("PHgo tree runtime package is currently published only for Windows and Linux amd64; %s/%s is not supported", runtime.GOOS, runtime.GOARCH)
 }
 
 func sanitizeArchiveName(name string) string {

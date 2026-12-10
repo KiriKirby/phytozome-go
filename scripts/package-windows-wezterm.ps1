@@ -52,6 +52,7 @@ $bundleDir = Join-Path $repoRoot "bin\phytozome-go_windows_amd64_wezterm"
 $appPath = Join-Path $bundleDir "core.bin"
 $zipPath = Join-Path $repoRoot "bin\phytozome-go_windows_amd64_wezterm.zip"
 $runtimeSourceDir = Join-Path $repoRoot "assets\mega-phgo-runtime\windows-amd64\runtime"
+& (Join-Path $PSScriptRoot "prepare-wezterm-config-release.ps1")
 
 if (-not $sourceBuild -and -not $phgoReleaseBuild -and (
     $Prepare -or
@@ -61,6 +62,9 @@ if (-not $sourceBuild -and -not $phgoReleaseBuild -and (
 )) {
     & (Join-Path $PSScriptRoot "prepare-windows-wezterm.ps1") -Version $release.Tag
 }
+& (Join-Path $PSScriptRoot "prepare-mega-phgo-runtime-release.ps1")
+& (Join-Path $PSScriptRoot "prepare-tree-viewer-release.ps1")
+& (Join-Path $PSScriptRoot "prepare-jalviewjs-release.ps1")
 & (Join-Path $PSScriptRoot "prepare-mega-phgo-runtime.ps1")
 
 Remove-Item -LiteralPath $bundleDir -Recurse -Force -ErrorAction SilentlyContinue

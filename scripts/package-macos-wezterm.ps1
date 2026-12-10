@@ -19,6 +19,7 @@ $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "network-retry.ps1")
 
 $repoRoot = Get-PhytozomeRepoRoot
+& (Join-Path $PSScriptRoot "prepare-wezterm-config-release.ps1")
 $release = Resolve-WezTermMacOSRelease $Version
 $cacheRoot = Get-MacOSWezTermCacheRoot $repoRoot
 $assetDir = Join-Path $cacheRoot $release.Tag

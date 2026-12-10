@@ -21,6 +21,7 @@ $windowsRuntime = Join-Path $runtimeRoot "windows-amd64\runtime"
 $linuxRuntime = Join-Path $runtimeRoot "linux-amd64\runtime"
 $macRuntime = Join-Path $runtimeRoot "macos-amd64\runtime"
 $runtimeManifest = Get-MegaPHGORuntimeReleaseManifest -RepoRoot $repoRoot
+& (Join-Path $scriptDir "prepare-mega-phgo-runtime-release.ps1")
 
 function Get-OptionalMegaPHGORuntimeAssetName {
     param(
@@ -135,13 +136,23 @@ function Pack-Zip {
     Compress-Archive -Path (Join-Path $Source "*") -DestinationPath $Destination -Force
 }
 
+function Pack-RuntimeAsset {
+    param([string]$Source, [string]$Destination)
+    if ($Destination.EndsWith(".tar.gz", [StringComparison]::OrdinalIgnoreCase)) {
+        go run (Join-Path $repoRoot "scripts\create-tar") $Destination $Source "mega-phgo-runtime" "mega-phgo-runtime" "muscleUnix64.exe"
+        if ($LASTEXITCODE -ne 0) { throw "Could not create runtime tarball: $Destination" }
+        return
+    }
+    Pack-Zip $Source $Destination
+}
+
 if ($Platform -eq "all" -or $Platform -eq "windows-amd64") {
     Assert-Runtime -RuntimePath $windowsRuntime -Executable "mega-phgo-runtime.bin" -MuscleExecutable "muscleWin64.bin"
     $windowsAssetName = Get-OptionalMegaPHGORuntimeAssetName -Platform "windows-amd64"
     if ([string]::IsNullOrWhiteSpace($windowsAssetName)) {
         throw "mega-phgo-runtime release manifest does not publish a windows-amd64 asset."
     }
-    Pack-Zip $windowsRuntime (Join-Path $binDir $windowsAssetName)
+    Pack-RuntimeAsset $windowsRuntime (Join-Path $binDir $windowsAssetName)
 }
 if ($Platform -eq "all" -or $Platform -eq "linux-amd64") {
     $linuxAssetName = Get-OptionalMegaPHGORuntimeAssetName -Platform "linux-amd64"
@@ -152,7 +163,7 @@ if ($Platform -eq "all" -or $Platform -eq "linux-amd64") {
         Write-Host "Skipping linux-amd64 mega-phgo-runtime packaging because the release manifest does not publish that platform."
     } elseif ($Platform -eq "linux-amd64" -or (Test-RuntimeReady -RuntimePath $linuxRuntime -Executable "mega-phgo-runtime" -MuscleExecutable "muscleUnix64.exe")) {
         Assert-Runtime -RuntimePath $linuxRuntime -Executable "mega-phgo-runtime" -MuscleExecutable "muscleUnix64.exe"
-        Pack-Zip $linuxRuntime (Join-Path $binDir $linuxAssetName)
+        Pack-RuntimeAsset $linuxRuntime (Join-Path $binDir $linuxAssetName)
     } else {
         Write-Host "Skipping linux-amd64 mega-phgo-runtime packaging because no built runtime is present."
     }

@@ -1,6 +1,12 @@
 {
-  "release_tag": "v20260530T065352Z",
+  "release_tag": "v20261210",
+  "release_repository": "KiriKirby/phytozome-go-mega-phgo-runtime",
   "assets": {
-    "windows-amd64": "phytozome-go_mega-phgo-runtime_windows_amd64.zip"
+    "windows-amd64": "phytozome-go_mega-phgo-runtime_windows_amd64.zip",
+    "linux-amd64": "phytozome-go_mega-phgo-runtime_linux_amd64.tar.gz"
+  },
+  "sha256": {
+    "windows-amd64": "79a7277b4728c05650c1ef9b43abfb9be67f7c6e5389e87e1640721051894d4f",
+    "linux-amd64": "e144f5aaa8acdd52a962cdca269f38d9bea4ee0ea79d05ff36941e3ad6e91ba4"
   }
 }

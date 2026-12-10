@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -471,62 +470,6 @@ func TestMSAExporNativeVectorBridgeRenderingContract(t *testing.T) {
 	}
 }
 
-func TestMSAExporJavaScriptUnitTests(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skip("node is not available")
-	}
-	cmd := exec.Command("node", "viewer_assets/assets/msaexpor/msaexpor.test.mjs")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("msaexpor JavaScript tests failed: %v\n%s", err, output)
-	}
-	if !strings.Contains(string(output), "msaexpor tests passed") {
-		t.Fatalf("msaexpor JavaScript tests did not report success: %s", output)
-	}
-}
-
-func TestPHGOJalviewBridgeFormatJavaScriptUnitTests(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skip("node is not available")
-	}
-	cmd := exec.Command("node", "viewer_assets/assets/jalviewjs/phgo-bridge.test.mjs")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("PHgo bridge format JavaScript tests failed: %v\n%s", err, output)
-	}
-	if !strings.Contains(string(output), "phgo bridge format tests passed") {
-		t.Fatalf("PHgo bridge format JavaScript tests did not report success: %s", output)
-	}
-}
-
-func TestVendoredJalviewFinderMotifJavaScriptUnitTests(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skip("node is not available")
-	}
-	cmd := exec.Command("node", "viewer_assets/assets/jalviewjs/swingjs/j2s/jalview/analysis/Finder.test.mjs")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("vendored Jalview Finder motif JavaScript tests failed: %v\n%s", err, output)
-	}
-	if !strings.Contains(string(output), "Finder PHgo motif tests passed") {
-		t.Fatalf("vendored Jalview Finder motif JavaScript tests did not report success: %s", output)
-	}
-}
-
-func TestVendoredJalviewGUIFinderFeatureIntegrationJavaScriptUnitTests(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skip("node is not available")
-	}
-	cmd := exec.Command("node", "viewer_assets/assets/jalviewjs/swingjs/j2s/jalview/gui/Finder.test.mjs")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("vendored Jalview GUI Finder feature integration tests failed: %v\n%s", err, output)
-	}
-	if !strings.Contains(string(output), "Jalview GUI Finder feature integration tests passed") {
-		t.Fatalf("vendored Jalview GUI Finder feature integration tests did not report success: %s", output)
-	}
-}
-
 func TestVendoredJalviewFinderMotifSearchContract(t *testing.T) {
 	body, err := viewerAsset("assets/jalviewjs/swingjs/j2s/jalview/analysis/Finder.js")
 	if err != nil {
@@ -599,17 +542,6 @@ func TestVendoredJalviewFinderMotifSearchContract(t *testing.T) {
 	baseFinder, err := viewerAsset("assets/jalviewjs/swingjs/j2s/jalview/jbgui/GFinder.js")
 	if err != nil || !strings.Contains(string(baseFinder), "Prefix-anchored range mapping") {
 		t.Fatalf("vendored Jalview base Finder is missing the prefix mapping checkbox")
-	}
-}
-
-func TestReactreeViewerJavaScriptUnitTests(t *testing.T) {
-	if _, err := exec.LookPath("node"); err != nil {
-		t.Skip("node is not available")
-	}
-	cmd := exec.Command("node", "../../tree-viewer/src/pgv.test.mjs")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("Reactree viewer JavaScript tests failed: %v\n%s", err, output)
 	}
 }
 

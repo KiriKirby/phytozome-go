@@ -16,7 +16,28 @@ $ErrorActionPreference = "Stop"
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent $scriptDir
 if ([string]::IsNullOrWhiteSpace($MegaSourceRoot)) {
-    $MegaSourceRoot = Join-Path $repoRoot "_mega_source\MEGA12.1-source"
+    $releaseManifest = Get-Content -LiteralPath (Join-Path $repoRoot "internal\megaphgo\runtime-release.json") -Raw | ConvertFrom-Json
+    $sourceRepo = [string]$releaseManifest.release_repository
+    if ([string]::IsNullOrWhiteSpace($sourceRepo)) { $sourceRepo = "KiriKirby/phytozome-go-mega-phgo-runtime" }
+    $sourceTag = [string]$releaseManifest.release_tag
+    $localAppData = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    if ([string]::IsNullOrWhiteSpace($localAppData)) { throw "LocalApplicationData is unavailable for the MEGA source cache." }
+    $sourceCache = Join-Path $localAppData "phytozome-go\build-cache\components\mega-phgo-runtime"
+    $sourceCheckout = Join-Path $sourceCache $sourceTag
+    New-Item -ItemType Directory -Force -Path $sourceCache | Out-Null
+    if (-not (Test-Path -LiteralPath (Join-Path $sourceCheckout ".git") -PathType Container)) {
+        if (Test-Path -LiteralPath $sourceCheckout) { throw "MEGA source cache exists but is not a Git checkout: $sourceCheckout" }
+        git clone --filter=blob:none --depth 1 --branch $sourceTag "https://github.com/$sourceRepo.git" $sourceCheckout
+        if ($LASTEXITCODE -ne 0) { throw "Could not clone MEGA runtime source $sourceRepo@$sourceTag" }
+    } else {
+        $dirty = @(git -C $sourceCheckout status --porcelain)
+        if ($dirty.Count -gt 0) { throw "Refusing to change a modified MEGA source cache: $sourceCheckout" }
+        git -C $sourceCheckout fetch --depth 1 origin $sourceTag
+        if ($LASTEXITCODE -ne 0) { throw "Could not fetch MEGA runtime source tag $sourceTag" }
+        git -C $sourceCheckout checkout --detach FETCH_HEAD
+        if ($LASTEXITCODE -ne 0) { throw "Could not select MEGA runtime source tag $sourceTag" }
+    }
+    $MegaSourceRoot = Join-Path $sourceCheckout "MEGA12.1-source"
 }
 $MegaSourceRoot = (Resolve-Path -LiteralPath $MegaSourceRoot).Path
 if ([string]::IsNullOrWhiteSpace($Platform)) {
@@ -28,6 +49,8 @@ if ([string]::IsNullOrWhiteSpace($Platform)) {
         $Platform = "linux-amd64"
     }
 }
+
+& (Join-Path $scriptDir "prepare-mega-phgo-runtime-release.ps1")
 
 function Resolve-HostPlatform {
     if ($IsWindows -or $env:OS -eq "Windows_NT") {

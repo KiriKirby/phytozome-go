@@ -17,22 +17,23 @@ The tree system is intentionally independent from keyword search, BLAST review, 
 
 ## Document Map
 
-- [System Tree Reference Library](./reference/README.md)
-  Source-backed documentation library for the MEGA 12.1 anchors, boundary
-  contract, alignment and tree parameter surfaces, rendering/export inventory,
-  artifacts, snapshots, and final audit test plan.
+- [Component reference indexes](./reference/README.md)
+  Links to MEGA source audits, tree-viewer design contracts, and the
+  application-owned runtime/MSA integration docs.
 - [Architecture](./architecture.md)
   Defines process boundaries, ownership, lifecycle, and non-goals.
 - [Canvas Tool Panel](./canvas-tool-panel.md)
   Defines the TUI panel, focus model, shortcuts, button behavior, yellow highlight style, and display-name workflow.
 - [PHgo Runtime Pipeline](./phgo-runtime-pipeline.md)
   Defines the alignment and tree-computation pipeline and cache/recompute rules.
-- [Reactree Viewer](./reactree-viewer.md)
-  Defines the external viewer service, Reactree.js responsibilities, browser interaction, and live update model.
+- [Reactree Viewer Integration](./reactree-viewer.md)
+  Defines the app's local viewer service, Canvas session lifecycle, and pinned
+  component asset handoff.
 - [MSA Image Export Rewrite](./msaexport-image-export.md)
   Defines the `msaexpor` module that completely replaces the current PHgo MSA image-export workflow with a PHgo-owned export window inside the JalviewJS MSA page.
-- [MSA Export Implementation Library](./msaexpor/README.md)
-  Implementation-level documentation for the data-driven `msaexpor` renderer, settings, advanced group DSL, SVG/PNG/PDF export contract, and tests.
+- [MSA Export Application Integration](./msaexpor/README.md)
+  Links to the component-owned exporter design and records the app-side MSA
+  session/snapshot boundary.
 - [Artifact Contract](./artifact-contract.md)
   Defines the files and JSON contracts exchanged between Canvas, `mega-phgo-runtime`, and the viewer.
 - [Implementation Plan](./implementation-plan.md)

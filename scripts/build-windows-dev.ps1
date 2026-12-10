@@ -45,6 +45,13 @@ try {
     New-Item -ItemType Directory -Force -Path $resolvedBin | Out-Null
     Set-Content -LiteralPath (Join-Path $resolvedBin "dev-build.txt") -Value $BuildVersion -Encoding ASCII
 
+    Invoke-Checked "Pinned browser component releases" {
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts\prepare-tree-viewer-release.ps1
+        if ($LASTEXITCODE -ne 0) { throw "Could not prepare tree viewer assets." }
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts\prepare-jalviewjs-release.ps1
+        if ($LASTEXITCODE -ne 0) { throw "Could not prepare JalviewJS assets." }
+    }
+
     if (-not $SkipTests) {
         Invoke-Checked "go test ./..." { go test ./... }
     }
@@ -53,10 +60,6 @@ try {
     }
     if (-not $SkipBuildCheck) {
         Invoke-Checked "go build ./cmd/..." { go build ./cmd/... }
-    }
-
-    Invoke-Checked "Reactree tree viewer assets" {
-        powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-tree-viewer.ps1
     }
 
     Invoke-Checked "Windows WezTerm dev bundle" {

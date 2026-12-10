@@ -41,6 +41,7 @@ or alignment viewer is the appropriate tool.
 - [Outputs and reproducibility](#outputs-and-reproducibility)
 - [Platform support and requirements](#platform-support-and-requirements)
 - [Documentation](#documentation)
+- [Component repositories](#component-repositories)
 - [Development](#development)
 - [Citation](#citation)
 - [License and third-party components](#license-and-third-party-components)
@@ -122,7 +123,7 @@ companion files.
 | Platform | Release bundle | Launch |
 | --- | --- | --- |
 | Windows amd64 | `phytozome-go_windows_amd64_wezterm.zip` | Run `phytozome-go.exe`. |
-| Linux amd64 | `phytozome-go_linux_amd64_wezterm.tar.gz` | Run `./phytozome-go` from the extracted bundle. |
+| Linux amd64 | `phytozome-go_linux_amd64_wezterm.tar.gz` | Double-click `phytozome-go.desktop` (allow launching if your desktop asks), or run `./phytozome-go` from the extracted bundle. |
 | macOS Intel | `phytozome-go_macos_amd64_wezterm.tar.gz` | Open `phytozome GO.app`. |
 | macOS Apple Silicon | `phytozome-go_macos_arm64_wezterm.tar.gz` | Open `phytozome GO.app`. |
 
@@ -217,7 +218,7 @@ flowchart LR
     F --> G
     G --> H[Canvas]
     H --> I[FASTA / XLSX / PDF / .pgo]
-    H --> J[Windows amd64: tree + MSA]
+    H --> J[Windows or Linux amd64: tree + MSA]
 ```
 
 ### Local BLAST behavior
@@ -242,7 +243,7 @@ instead of silently applying a heuristic fallback.
 
 The system-tree workflow is intentionally bounded:
 
-- it is supported by the packaged **Windows amd64** release only;
+- it is supported by packaged **Windows amd64** and **Linux amd64** releases;
 - it uses the bundled `mega-phgo-runtime` and its runtime-owned MUSCLE binary,
   never an arbitrary system `PATH` installation;
 - protein mode exposes protein ClustalW/MUSCLE methods; DNA mode exposes DNA and
@@ -252,9 +253,10 @@ The system-tree workflow is intentionally bounded:
 - Reactree owns tree rendering and interaction; the MSA viewer is a local
   JalviewJS workspace backed by the shared Canvas artifacts.
 
-On Linux and macOS, system-tree computation reports unsupported rather than
-downloading a substitute runtime. Wine may be used independently to run the
-complete Windows release; see the [Wine User's Guide](https://wiki.winehq.org/Wine_User%27s_Guide).
+macOS system-tree computation reports unsupported rather than downloading a
+substitute runtime. Linux packages include a clickable `phytozome-go.desktop`
+launcher and the matching local MEGA runtime. Wine may be used independently to
+run the complete Windows release; see the [Wine User's Guide](https://wiki.winehq.org/Wine_User%27s_Guide).
 
 ## Outputs and reproducibility
 
@@ -297,8 +299,8 @@ manual cache cleanup.
 | Interactive TUI and source workflows | ✓ | ✓ | ✓ |
 | Keyword search, result review, exports, snapshots | ✓ | ✓ | ✓ |
 | On-demand BLAST+ workflow when supported by bundle/source | ✓ | ✓ | ✓ |
-| Canvas system-tree computation | ✓ | — | — |
-| Local Reactree/JalviewJS browser viewers after supported refresh | ✓ | platform-dependent viewer use | platform-dependent viewer use |
+| Canvas system-tree computation | ✓ | ✓ | — |
+| Local Reactree/JalviewJS browser viewers after supported refresh | ✓ | ✓ | platform-dependent viewer use |
 
 The platform table describes the project boundary, not upstream-service
 availability. A database/source may still lack an asset or server capability for
@@ -321,6 +323,22 @@ For source behavior, start with the Documentation Center's
 [Keyword connector reference](docs/dc/keyword-connectors.html) and
 [BLAST connector reference](docs/dc/blast-connectors.html).
 
+## Component repositories
+
+The main repository is the project index and integration point. The [component
+registry](doc2/components/README.md) links the Symbol Name and CYP databases,
+custom MEGA runtime, Reactree/JalviewJS viewers, WezTerm configuration, and the
+PHgo `tview` module to their source repositories, release assets, documentation,
+and integration points.
+Component-specific build and patch documentation belongs with its owning
+repository; the main repository keeps project-wide workflows and integration
+contracts.
+
+The concise agent instructions are in [AGENT.md](AGENT.md), with topic references
+under [`doc2/agent`](doc2/agent/). The component registry records each migrated
+repository, pinned release, checksum-verified build input, and application
+integration point.
+
 ## Development
 
 ### Prerequisites
@@ -333,6 +351,10 @@ For source behavior, start with the Documentation Center's
 ### Build and validate
 
 ```powershell
+# Stage the pinned browser assets used by Go's embedded viewer package.
+powershell -ExecutionPolicy Bypass -File .\scripts\prepare-tree-viewer-release.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\prepare-jalviewjs-release.ps1
+
 # Run the repository-wide Go checks.
 go test ./...
 go vet ./...

@@ -38,10 +38,12 @@ PHgo writes `runtime-request.json` and launches:
 mega-phgo-runtime <path-to-runtime-request.json>
 ```
 
-The executable must come from the application-local folder:
+The executable and its paired MUSCLE binary must come from the application-local
+bundle:
 
 ```text
-<application-dir>/mega-phgo-runtime.bin
+Windows amd64: <application-dir>/mega-phgo-runtime.bin + muscleWin64.bin
+Linux amd64:   <application-dir>/mega-phgo-runtime/mega-phgo-runtime + muscleUnix64.exe
 ```
 
 On Windows, `mega-phgo-runtime.bin` is a packaged asset name, not the final
@@ -50,32 +52,33 @@ process image PHgo launches. Runtime probing and execution call
 `mega-phgo-runtime.exe` beside a temporary copy of `muscleWin64.bin`, launches
 that `.exe`, and cleans the temporary directory afterward. Development probes
 against the MEGA source tree may use the source-built
-`_mega_source/MEGA12.1-source/PHgoRuntime/lib/x86_64-win64/mega-phgo-runtime.exe`
+`https://github.com/KiriKirby/phytozome-go-mega-phgo-runtime/tree/v20261210/MEGA12.1-source/PHgoRuntime/lib/x86_64-win64/mega-phgo-runtime.exe`
 directly. Do not open or execute the bundled `.bin` directly.
 
-PHgo does not search `PATH`, does not use `C:\Program Files\MEGA12`, does not use `C:\Program Files\MEGA12cc`, and does not reuse any other installed MEGA runtime. The folder itself is the installation contract. Windows `amd64` release bundles must already contain the exact `mega-phgo-runtime` folder at the application root. If that bundled folder is missing or invalid, the package is incomplete or corrupted and the user should reinstall the full bundle instead of downloading runtime pieces separately.
+PHgo does not search `PATH`, does not use `C:\Program Files\MEGA12`, does not use `C:\Program Files\MEGA12cc`, and does not reuse any other installed MEGA runtime. The bundled files are the installation contract. Windows `amd64` release bundles place the Windows executable and MUSCLE beside the application binary; Linux bundles place both Linux files in `mega-phgo-runtime/`. If either bundled runtime pair is missing or invalid, the package is incomplete or corrupted and the user should reinstall the full bundle instead of downloading runtime pieces separately.
 
-Managed PHgo runtime support currently exists only in the bundled Windows `amd64` release. Linux and macOS builds do not ship the runtime yet, so those platforms should report system-tree unsupported instead of attempting any runtime download.
+Managed PHgo runtime support exists in bundled Windows amd64 and Linux amd64 releases. macOS remains unsupported until a matching native runtime is published; it must report unsupported instead of attempting any runtime download.
 
 Runtime freshness is not tracked by a marker file inside `mega-phgo-runtime`. The bundled folder is accepted only after the PHgo probe and runtime-owned MUSCLE checks pass. Do not add a separate release marker or version sentinel.
 
 The bundled runtime files must also include the runtime-owned MUSCLE binary used by `mega-phgo-runtime`:
 
 ```text
-Windows: muscleWin64.bin
-Linux:   mega-phgo-runtime/muscleUnix64.exe
-macOS:   mega-phgo-runtime/muscledarwin64
+Windows amd64: muscleWin64.bin
+Linux amd64:   mega-phgo-runtime/muscleUnix64.exe
+macOS:         unsupported (no native runtime release)
 ```
 
 Current packaging status:
 
-- Windows runtime is built and verified from the MEGA 12.1 PHgo runtime project.
-- Linux and macOS runtime packages are intentionally not bundled for current releases.
-- On Linux and macOS, runtime checks must directly report unsupported instead of searching for placeholders or attempting a package download.
-- Do not fill Linux/macOS runtime folders with MUSCLE-only files, MEGA-CC binaries, installed MEGA files, renamed placeholders, or partial archives.
+- Windows and Linux runtime assets are built and verified from the MEGA 12.1 PHgo runtime project and pinned component Release.
+- Linux amd64 packages include the PHgo executable and paired MUSCLE runtime. macOS runtime packages are not bundled for current releases.
+- macOS runtime checks must directly report unsupported instead of searching for placeholders or attempting a package download.
+- Do not fill runtime folders with MUSCLE-only files, MEGA-CC binaries, installed MEGA files, renamed placeholders, or partial archives.
 - Windows release packaging copies the contents of `assets/mega-phgo-runtime/windows-amd64/runtime/` directly into the bundle root.
-- If future Linux/macOS runtime support is intentionally re-enabled, those runtime release folders must contain real `mega-phgo-runtime` executables built on matching platforms or with a configured Lazarus/FPC cross toolchain, plus the runtime-owned MUSCLE binary, and they must pass the same probe checks before packaging.
-- For current local verification and release packaging, pass `-Platform windows-amd64`.
+- Linux release packaging places `mega-phgo-runtime` and `muscleUnix64.exe` under the bundle's `mega-phgo-runtime/` directory.
+- macOS support may be enabled only after a real native runtime and its paired MUSCLE binary pass the same probe checks before packaging.
+- For local runtime preparation, use the matching `windows-amd64` or `linux-amd64` platform.
 
 These files are bundled as part of the PHgo runtime package. The runtime never searches for a system `muscle` executable.
 
@@ -112,12 +115,17 @@ PHgo uses selected sequence payloads with only runtime-format cleanup: terminal 
 
 In DNA mode, PHgo may use a real nucleotide/CDS sequence only when the selected row already embeds one or when row metadata points to a supported source resolver that can fetch the real nucleotide sequence. PHgo must not invent reverse translations from protein FASTA, must not classify protein-only rows by sequence letters, and must not skip them locally before runtime execution. Protein-only rows handed to DNA mode are left for MEGA runtime to accept or fail.
 
-The maintained real-runtime probe for `C:\Users\wangsychn\Desktop\output\123.pgo` exercises the production path: Protein mode must not show PHgo conversion logs, DNA mode must resolve real row-source metadata such as Lemna BLAST rows before alignment when available, and DNA mode must run ClustalW (DNA), MUSCLE (DNA), ClustalW (Codons), and MUSCLE (Codons) on DNA-capable rows from that snapshot.
+The maintained private real-runtime Canvas fixture exercises the production
+path: Protein mode must not show PHgo conversion logs, DNA mode must resolve
+real row-source metadata such as Lemna BLAST rows before alignment when
+available, and DNA mode must run ClustalW (DNA), MUSCLE (DNA), ClustalW
+(Codons), and MUSCLE (Codons) on DNA-capable rows. Keep the fixture and its
+local path private.
 
 `input.fasta` is the runtime FASTA handed to MEGA. It may differ from the stored Canvas/source sequence only by removed terminal `*` markers; metadata keeps the row mapping needed to trace the source sequence. PHgo does not translate, reverse-translate, remove internal `*`, or repair protein/nucleotide content before runtime execution. The runtime request is the handoff boundary; MEGA-derived alignment/tree components accept the selected data or report the runtime failure.
 
-The maintained desktop probe for `C:\Users\wangsychn\Desktop\4CLtree.pgo`
-verifies this boundary with real user data. It previously failed at
+The maintained private desktop probe verifies this boundary with real user
+data. It previously failed at
 `Unsupported protein residue "*" at sequence 85, site 213`; PHgo now strips
 terminal `*` markers before launching MEGA while preserving internal `*`
 validation. PHgo must still surface later MEGA/runtime errors directly and must

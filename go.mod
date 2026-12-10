@@ -26,13 +26,13 @@ require (
 	golang.org/x/perf v0.0.0-20260409210113-8e83ce0f7b1c
 	golang.org/x/sync v0.20.0
 	golang.org/x/sys v0.43.0
+	golang.org/x/term v0.42.0
 )
 
 replace github.com/gdamore/tcell/v2 => github.com/kivattt/tcell-naively-faster/v2 v2.0.1
 
-// Keep the pinned performance fork in-tree so its lifecycle and mouse-event
-// fixes are reviewed and tested together with the TUI.
-replace github.com/rivo/tview => ./third_party/tview
+// Pin the PHgo-maintained tview fork outside the application repository.
+replace github.com/rivo/tview => github.com/KiriKirby/phytozome-go-tview v0.1.0
 
 require (
 	github.com/aclements/go-moremath v0.0.0-20210112150236-f10218a38794 // indirect
@@ -58,6 +58,5 @@ require (
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	golang.org/x/crypto v0.50.0 // indirect
 	golang.org/x/net v0.53.0 // indirect
-	golang.org/x/term v0.42.0 // indirect
 	golang.org/x/text v0.36.0 // indirect
 )

@@ -12,6 +12,7 @@ $ErrorActionPreference = "Stop"
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Split-Path -Parent $scriptDir
 $runtimeRoot = Join-Path $repoRoot "assets\mega-phgo-runtime"
+& (Join-Path $scriptDir "prepare-mega-phgo-runtime-release.ps1")
 
 function Invoke-RuntimeProbe {
     param(

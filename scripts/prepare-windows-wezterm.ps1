@@ -68,6 +68,7 @@ try {
     Remove-Item -LiteralPath $preparedDir -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force -Path $preparedDir | Out-Null
     Copy-WezTermRuntimeFiles -WezRoot $wezRoot.FullName -Destination $preparedDir
+    & (Join-Path $PSScriptRoot "prepare-wezterm-config-release.ps1")
     Write-PhytozomeWezTermConfig -Path (Join-Path $preparedDir "wezterm.lua") -Version "dev"
 
     & (Join-Path $PSScriptRoot "update-windows-icon.ps1") -SmallSource "docs\logo3small.png" -LargeSource "docs\logo3large.png"

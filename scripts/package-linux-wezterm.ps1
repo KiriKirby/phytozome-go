@@ -22,6 +22,7 @@ $cacheRoot = Get-LinuxWezTermCacheRoot $repoRoot
 $assetDir = Join-Path $cacheRoot $release.Tag
 $appImagePath = Join-Path $assetDir $release.Name
 $bundleDir = Join-Path $repoRoot "bin\phytozome-go_linux_amd64_wezterm"
+$runtimeSourceDir = Join-Path $repoRoot "assets\mega-phgo-runtime\linux-amd64\runtime"
 $archivePath = Join-Path $repoRoot "bin\phytozome-go_linux_amd64_wezterm.tar.gz"
 $launcherPath = Join-Path $bundleDir "phytozome-go"
 $binaryPath = Join-Path $bundleDir "core.bin"
@@ -35,6 +36,12 @@ if ($Prepare -or -not (Test-Path -LiteralPath $appImagePath -PathType Leaf)) {
 
 Remove-Item -LiteralPath $bundleDir -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
+& (Join-Path $PSScriptRoot "prepare-mega-phgo-runtime-release.ps1")
+& (Join-Path $PSScriptRoot "prepare-tree-viewer-release.ps1")
+& (Join-Path $PSScriptRoot "prepare-jalviewjs-release.ps1")
+& (Join-Path $PSScriptRoot "prepare-wezterm-config-release.ps1")
+New-Item -ItemType Directory -Force -Path (Join-Path $bundleDir "mega-phgo-runtime") | Out-Null
+Copy-Item -Path (Join-Path $runtimeSourceDir "*") -Destination (Join-Path $bundleDir "mega-phgo-runtime") -Force
 Copy-Item -LiteralPath $appImagePath -Destination (Join-Path $bundleDir "wezterm.AppImage") -Force
 Write-PhytozomeWezTermConfig -Path (Join-Path $bundleDir "wezterm.lua") -Version $BuildVersion
 
@@ -51,12 +58,20 @@ $launcherScript = @'
 set -eu
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 export WEZTERM_CONFIG_FILE="$SCRIPT_DIR/wezterm.lua"
-if [ "$#" -eq 0 ]; then
-  exec "$SCRIPT_DIR/wezterm" start --always-new-process --cwd "$SCRIPT_DIR"
-fi
 exec "$SCRIPT_DIR/wezterm" start --always-new-process --cwd "$SCRIPT_DIR" -- "$SCRIPT_DIR/core.bin" "$@"
 '@
 $launcherScript | Set-Content -LiteralPath $launcherPath -Encoding Ascii
+
+$desktopEntry = @'
+[Desktop Entry]
+Type=Application
+Name=phytozome GO
+Comment=Launch phytozome GO
+Terminal=false
+Exec=sh -c "DIR=$(dirname \"$1\"); exec \"$DIR/phytozome-go\"" sh %k
+Categories=Science;Biology;
+'@
+$desktopEntry | Set-Content -LiteralPath (Join-Path $bundleDir "phytozome-go.desktop") -Encoding Ascii
 
 Push-Location $repoRoot
 try {
@@ -86,7 +101,7 @@ try {
 
 if (-not $SkipArchive) {
     Remove-Item -LiteralPath $archivePath -Force -ErrorAction SilentlyContinue
-    go run (Join-Path $repoRoot "scripts\create-tar") $archivePath (Join-Path $repoRoot "bin\phytozome-go_linux_amd64_wezterm") "phytozome-go_linux_amd64_wezterm" "phytozome-go" "core.bin" "phgohelper.bin" "wezterm" "wezterm.AppImage"
+    go run (Join-Path $repoRoot "scripts\create-tar") $archivePath (Join-Path $repoRoot "bin\phytozome-go_linux_amd64_wezterm") "phytozome-go_linux_amd64_wezterm" "phytozome-go" "core.bin" "phgohelper.bin" "wezterm" "wezterm.AppImage" "phytozome-go.desktop" "mega-phgo-runtime"
     if ($LASTEXITCODE -ne 0) {
         throw "Could not create Linux WezTerm archive: $archivePath"
     }

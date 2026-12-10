@@ -146,6 +146,13 @@ try {
     New-Item -ItemType Directory -Force -Path $resolvedBin | Out-Null
     Set-Content -LiteralPath (Join-Path $resolvedBin "release-tag.txt") -Value $BuildVersion -Encoding ASCII
 
+    Invoke-Checked "Pinned tree viewer and JalviewJS release assets" {
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts\prepare-tree-viewer-release.ps1
+        if ($LASTEXITCODE -ne 0) { throw "Could not prepare tree viewer release assets." }
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts\prepare-jalviewjs-release.ps1
+        if ($LASTEXITCODE -ne 0) { throw "Could not prepare JalviewJS release assets." }
+    }
+
     if (-not $SkipTests) {
         Invoke-Checked "go test ./..." { go test ./... }
     }
@@ -179,10 +186,6 @@ Assets:
 Website:
 - docs/nac.html updated with the latest release log at the top
 "@
-    }
-
-    Invoke-Checked "Reactree tree viewer assets" {
-        powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-tree-viewer.ps1
     }
 
     Invoke-Checked "Release notes page sync" {
@@ -256,9 +259,16 @@ Website:
     }
 
     $linuxEntries = @(tar -tf $linuxArchivePath)
-    foreach ($required in @("phytozome-go_linux_amd64_wezterm/phytozome-go", "phytozome-go_linux_amd64_wezterm/core.bin", "phytozome-go_linux_amd64_wezterm/phgohelper.bin", "phytozome-go_linux_amd64_wezterm/wezterm", "phytozome-go_linux_amd64_wezterm/wezterm.AppImage", "phytozome-go_linux_amd64_wezterm/wezterm.lua")) {
+    foreach ($required in @("phytozome-go_linux_amd64_wezterm/phytozome-go", "phytozome-go_linux_amd64_wezterm/core.bin", "phytozome-go_linux_amd64_wezterm/phgohelper.bin", "phytozome-go_linux_amd64_wezterm/wezterm", "phytozome-go_linux_amd64_wezterm/wezterm.AppImage", "phytozome-go_linux_amd64_wezterm/wezterm.lua", "phytozome-go_linux_amd64_wezterm/phytozome-go.desktop", "phytozome-go_linux_amd64_wezterm/mega-phgo-runtime/mega-phgo-runtime", "phytozome-go_linux_amd64_wezterm/mega-phgo-runtime/muscleUnix64.exe")) {
         if (-not ($linuxEntries -contains $required)) {
             throw "Linux archive is missing required file: $required"
+        }
+    }
+    $linuxVerboseEntries = @(tar -tvf $linuxArchivePath)
+    foreach ($requiredExecutable in @("phytozome-go_linux_amd64_wezterm/phytozome-go", "phytozome-go_linux_amd64_wezterm/wezterm", "phytozome-go_linux_amd64_wezterm/wezterm.AppImage", "phytozome-go_linux_amd64_wezterm/phytozome-go.desktop", "phytozome-go_linux_amd64_wezterm/mega-phgo-runtime/mega-phgo-runtime", "phytozome-go_linux_amd64_wezterm/mega-phgo-runtime/muscleUnix64.exe")) {
+        $modeEntry = $linuxVerboseEntries | Where-Object { $_.StartsWith("-rwx") -and $_.EndsWith($requiredExecutable, [StringComparison]::Ordinal) } | Select-Object -First 1
+        if (-not $modeEntry) {
+            throw "Linux archive does not mark a required launcher/runtime executable as executable: $requiredExecutable"
         }
     }
 
