@@ -26,9 +26,17 @@ in the [component registry](../components/README.md).
 - The Linux archive includes a `phytozome-go.desktop` entry, a shell launcher,
   WezTerm, and the Linux MEGA/MUSCLE runtime. The launcher starts `core.bin`
   inside the bundled terminal, including when launched with no arguments.
-- A live Linux desktop smoke test still needs to be run on the Linux host. The
-  current Windows environment has no SSH client authentication configured for
-  that host, so archive and launcher checks are the available local evidence.
+- Linux desktop validation was run on the user's Debian/LXQt X11 host. The
+  bundled MEGA runtime probe and MUSCLE 5.3 execute successfully, and the
+  WezTerm AppImage starts with its built-in extraction mode when FUSE is absent.
+  The host's VirtualBox SVGA3D adapter reports no usable WebGPU compute
+  workgroups, so the default WebGPU window failed. Configuration release
+  `v0.1.1` now selects GPU-backed OpenGL only for Linux SVGA3D; other adapters
+  retain WebGPU. The rebuilt bundle's desktop-entry Exec chain was launched
+  without overrides: WezTerm and the existing Linux `core.bin` stayed running
+  for over 10 seconds, with no window-creation errors. The existing core binary
+  was reused because application Go sources were unchanged; the launcher,
+  WezTerm wrapper, and pinned configuration were refreshed from the new bundle.
 
 ## Cleanup boundary
 

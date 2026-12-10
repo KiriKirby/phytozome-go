@@ -1,6 +1,6 @@
 {
   "release_repository": "KiriKirby/phytozome-go-wezterm-config",
-  "release_tag": "v0.1.0",
-  "asset": "phytozome-go-wezterm-config_v0.1.0.lua",
-  "sha256": "8e1ae61ca94aea57faa1a32672baaedfff591e0e9427f4ea1e8fd9831e7f80d4"
+  "release_tag": "v0.1.1",
+  "asset": "wezterm.lua.template",
+  "sha256": "49cbda0b41b45e5b8e189a9bfe87e65a1c8166ddfe7956d5f598fdc4fe07c55d"
 }

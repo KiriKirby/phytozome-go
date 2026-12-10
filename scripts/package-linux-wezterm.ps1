@@ -49,9 +49,9 @@ $weztermScript = @'
 #!/bin/sh
 set -eu
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export APPIMAGE_EXTRACT_AND_RUN=1
 exec "$SCRIPT_DIR/wezterm.AppImage" --config-file "$SCRIPT_DIR/wezterm.lua" "$@"
 '@
-$weztermScript | Set-Content -LiteralPath (Join-Path $bundleDir "wezterm") -Encoding Ascii
 
 $launcherScript = @'
 #!/bin/sh
@@ -60,7 +60,6 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 export WEZTERM_CONFIG_FILE="$SCRIPT_DIR/wezterm.lua"
 exec "$SCRIPT_DIR/wezterm" start --always-new-process --cwd "$SCRIPT_DIR" -- "$SCRIPT_DIR/core.bin" "$@"
 '@
-$launcherScript | Set-Content -LiteralPath $launcherPath -Encoding Ascii
 
 $desktopEntry = @'
 [Desktop Entry]
@@ -71,7 +70,14 @@ Terminal=false
 Exec=sh -c "DIR=$(dirname \"$1\"); exec \"$DIR/phytozome-go\"" sh %k
 Categories=Science;Biology;
 '@
-$desktopEntry | Set-Content -LiteralPath (Join-Path $bundleDir "phytozome-go.desktop") -Encoding Ascii
+foreach ($entry in @(
+    @{ Path = (Join-Path $bundleDir "wezterm"); Content = $weztermScript },
+    @{ Path = $launcherPath; Content = $launcherScript },
+    @{ Path = (Join-Path $bundleDir "phytozome-go.desktop"); Content = $desktopEntry }
+)) {
+    $unixContent = ($entry.Content -replace "`r`n", "`n").TrimEnd("`n") + "`n"
+    [System.IO.File]::WriteAllText($entry.Path, $unixContent, [System.Text.Encoding]::ASCII)
+}
 
 Push-Location $repoRoot
 try {
