@@ -17,3 +17,10 @@ Canvas sessions and standalone Newick viewer sessions remain isolated. The
 viewer renders supplied artifacts and presentation state; biological
 computation stays in the bundled PHgo MEGA runtime described by the [runtime
 pipeline](phgo-runtime-pipeline.md).
+
+Canvas tree sessions expose `POST /sessions/{id}/tree/apply` for the viewer's
+sequence list. Apply requires the current payload timestamp and the complete
+set of stable taxon IDs with exact one-based Canvas coordinates. Selection
+changes update the shared Canvas/MSA selection and recompute the tree; name
+only changes update viewer metadata while preserving the tree payload timestamp
+and Reactree instance. Ctrl/Command+wheel is left to native browser zoom.

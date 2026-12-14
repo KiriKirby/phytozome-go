@@ -950,7 +950,15 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 		setFocusBorder(input.Box, true)
 		attachFocusBorder(input.Box)
 		inputFrame := clipPrimitive(input)
-		results := tview.NewTable().SetBorders(false).SetSelectable(false, false)
+		// A native List keeps one logical entry per species. The previous
+		// two-row Table representation drifted after mouse scrolling because
+		// its screen rows no longer matched the candidate indices.
+		results := tview.NewList().ShowSecondaryText(true)
+		results.SetMainTextColor(tview.Styles.PrimaryTextColor)
+		results.SetSecondaryTextColor(tview.Styles.SecondaryTextColor)
+		results.SetSelectedFocusOnly(true)
+		results.SetSelectedTextColor(colorActionText)
+		results.SetSelectedBackgroundColor(colorAction)
 		results.SetBorder(true)
 		results.SetTitle(" Candidates ")
 		results.SetTitleAlign(tview.AlignCenter)
@@ -1004,24 +1012,15 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 		render = func() {
 			results.Clear()
 			if loading {
-				results.SetCell(0, 0, tview.NewTableCell("- Loading").SetTextColor(colorAction).SetSelectable(false))
-				results.SetCell(1, 0, tview.NewTableCell("  Fetching candidates from the selected database.").SetTextColor(tview.Styles.SecondaryTextColor).SetSelectable(false))
+				results.AddItem("- Loading", "Fetching candidates from the selected database.", 0, nil)
 				return
 			}
 			if len(filtered) == 0 {
-				results.SetCell(0, 0, tview.NewTableCell("- No matches").SetTextColor(tview.Styles.PrimaryTextColor).SetSelectable(false))
-				results.SetCell(1, 0, tview.NewTableCell("  Edit the search box to search again.").SetTextColor(tview.Styles.SecondaryTextColor).SetSelectable(false))
+				results.AddItem("- No matches", "Edit the search box to search again.", 0, nil)
 				status.SetText("No matching species.")
 				return
 			}
 			for i, option := range filtered {
-				nameStyle := tview.Styles.PrimaryTextColor
-				detailStyle := tview.Styles.SecondaryTextColor
-				if i == selected {
-					nameStyle = colorAction
-					detailStyle = colorAction
-				}
-				index := i
 				prefix := ""
 				if !useSearch && i < 9 {
 					prefix = fmt.Sprintf("%d. ", i+1)
@@ -1029,28 +1028,10 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 				label := prefix + option.Label
 				if option.Disabled {
 					label += " [no data]"
-					nameStyle = colorMuted
-					detailStyle = colorMuted
 				}
-				results.SetCell(i*2, 0, tview.NewTableCell(label).
-					SetTextColor(nameStyle).
-					SetExpansion(1).
-					SetClickedFunc(func() bool {
-						selected = index
-						render()
-						return true
-					}))
-				results.SetCell(i*2+1, 0, tview.NewTableCell(indentSecondary(option.Description)).
-					SetTextColor(detailStyle).
-					SetExpansion(1).
-					SetClickedFunc(func() bool {
-						selected = index
-						render()
-						return true
-					}))
+				results.AddItem(label, indentSecondary(option.Description), 0, nil)
 			}
-			_, _, _, height := results.GetInnerRect()
-			results.SetOffset(searchResultOffsetForSelection(0, selected, len(filtered), height), 0)
+			results.SetCurrentItem(selected)
 			if useSearch {
 				status.SetText(fmt.Sprintf("%d candidate(s). Type to filter, Up/Down selects, Enter sets species, Esc closes.", len(filtered)))
 			} else {
@@ -1095,6 +1076,15 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 			close()
 			rebuild()
 		}
+		results.SetSelectedFunc(func(index int, _, _ string, _ rune) {
+			selected = index
+			confirm()
+		})
+		results.SetChangedFunc(func(index int, _, _ string, _ rune) {
+			if index >= 0 && index < len(filtered) {
+				selected = index
+			}
+		})
 		input.SetChangedFunc(func(string) {
 			selected = 0
 			applyFilter()
@@ -1175,8 +1165,7 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 					status.SetTextColor(colorMuted)
 					status.SetText("Load failed: " + err.Error())
 					results.Clear()
-					results.SetCell(0, 0, tview.NewTableCell("- Load failed").SetTextColor(colorMuted).SetSelectable(false))
-					results.SetCell(1, 0, tview.NewTableCell("  "+err.Error()).SetTextColor(tview.Styles.SecondaryTextColor).SetSelectable(false))
+					results.AddItem("- Load failed", err.Error(), 0, nil)
 					return
 				}
 				options = normalizeMainSpeciesOptions(loaded)

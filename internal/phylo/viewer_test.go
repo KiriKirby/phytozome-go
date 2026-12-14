@@ -916,6 +916,82 @@ func TestViewerMSAApplyUsesTaxonIDAndCanonicalCanvasCoordinates(t *testing.T) {
 	}
 }
 
+func TestViewerTreeApplyRequiresCurrentPayloadAndExactCanvasCoordinates(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	server := NewViewerServer("127.0.0.1:0")
+	if err := server.Start(ctx); err != nil {
+		t.Fatalf("Start returned error: %v", err)
+	}
+	payload := ViewerPayload{
+		SchemaVersion: 1,
+		SessionID:     "canvas",
+		UpdatedAt:     time.Now(),
+		Metadata: Metadata{Records: []InputRecord{
+			{TaxonID: "first", DisplayName: "duplicate", CanvasItemIndex: 0, CanvasRow: 0},
+			{TaxonID: "second", DisplayName: "duplicate", CanvasItemIndex: 1, CanvasRow: 0},
+		}},
+	}
+	server.SetMSAPayload("canvas", payload)
+	var applied MSAApplyRequest
+	server.SetTreeApplyHandler(func(_ context.Context, sessionID string, req MSAApplyRequest) (MSAApplyResponse, error) {
+		if sessionID != "canvas" {
+			t.Fatalf("handler session = %q, want canvas", sessionID)
+		}
+		applied = req
+		return MSAApplyResponse{Accepted: true}, nil
+	})
+
+	stamp := payload.UpdatedAt.Format(time.RFC3339Nano)
+	valid := `{"payload_updated_at":"` + stamp + `","rows":[` +
+		`{"taxon_id":"first","display_name":"renamed one","canvas_item_index":1,"canvas_row":1,"state":"green"},` +
+		`{"taxon_id":"second","display_name":"renamed two","canvas_item_index":2,"canvas_row":1,"state":"red"}]}`
+	for name, body := range map[string]string{
+		"missing coordinates": `{"payload_updated_at":"` + stamp + `","rows":[` +
+			`{"taxon_id":"first","state":"green"},` +
+			`{"taxon_id":"second","canvas_item_index":2,"canvas_row":1,"state":"red"}]}`,
+		"forged coordinates": `{"payload_updated_at":"` + stamp + `","rows":[` +
+			`{"taxon_id":"first","canvas_item_index":2,"canvas_row":1,"state":"green"},` +
+			`{"taxon_id":"second","canvas_item_index":2,"canvas_row":1,"state":"red"}]}`,
+		"duplicate taxon": `{"payload_updated_at":"` + stamp + `","rows":[` +
+			`{"taxon_id":"first","canvas_item_index":1,"canvas_row":1,"state":"green"},` +
+			`{"taxon_id":"first","canvas_item_index":1,"canvas_row":1,"state":"red"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp, err := http.Post(server.URL()+"/sessions/canvas/tree/apply", "application/json", strings.NewReader(body))
+			if err != nil {
+				t.Fatalf("tree apply post: %v", err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusBadRequest {
+				t.Fatalf("tree apply status = %d, want %d", resp.StatusCode, http.StatusBadRequest)
+			}
+		})
+	}
+
+	resp, err := http.Post(server.URL()+"/sessions/canvas/tree/apply", "application/json", strings.NewReader(valid))
+	if err != nil {
+		t.Fatalf("valid tree apply post: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("valid tree apply status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	if len(applied.Rows) != 2 || applied.Rows[0].TaxonID != "first" || applied.Rows[0].DisplayName != "renamed one" || applied.Rows[1].TaxonID != "second" || applied.Rows[1].DisplayName != "renamed two" {
+		t.Fatalf("handler rows = %#v, want payload identity and submitted names", applied.Rows)
+	}
+
+	stale := strings.Replace(valid, stamp, time.Now().Add(-time.Hour).Format(time.RFC3339Nano), 1)
+	resp, err = http.Post(server.URL()+"/sessions/canvas/tree/apply", "application/json", strings.NewReader(stale))
+	if err != nil {
+		t.Fatalf("stale tree apply post: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("stale tree apply status = %d, want %d", resp.StatusCode, http.StatusConflict)
+	}
+}
+
 func TestNormalizeMSASequencesSkipsMissingExplicitTaxonDespiteDuplicateName(t *testing.T) {
 	payload := ViewerPayload{Metadata: Metadata{Records: []InputRecord{
 		{TaxonID: "retained", DisplayName: "duplicate", CanvasItemIndex: 1, CanvasRow: 0},

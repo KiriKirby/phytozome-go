@@ -2177,6 +2177,7 @@ func (w *BlastWizard) ensureCYPDatabaseInteractive(ctx context.Context, client *
 		Total:       1000,
 		CancelError: cancelError,
 	}, func(taskCtx context.Context, update func(int, string)) (struct{}, error) {
+		update(0, "Connecting to the CYP database source...")
 		err := client.DownloadDatabase(mergeContexts(ctx, taskCtx), func(p cyp.DownloadProgress) {
 			current := 0
 			if p.Total > 0 {

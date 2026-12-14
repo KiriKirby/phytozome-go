@@ -145,7 +145,9 @@ Every input record has metadata:
 
 The viewer uses this metadata to map `PHGOT...` Newick leaves to the current display name.
 
-Canvas display names are built in two layers:
+Canvas display names are built in two layers. The default `Show column` value
+for a new system tree is `head`, so labels start from each sequence's original
+FASTA header unless the user chooses another source:
 
 - the base name comes from the selected Show column/display-name source or the editable Canvas `display_name` cell
 - PHgo always emits a separate `display_prefix` value with `[canvas item number,row number within item]`

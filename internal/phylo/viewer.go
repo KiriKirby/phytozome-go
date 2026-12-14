@@ -35,11 +35,12 @@ type ViewerState struct {
 }
 
 type ViewerServer struct {
-	addr       string
-	state      ViewerState
-	srv        *http.Server
-	ln         net.Listener
-	msaApplyFn func(context.Context, string, MSAApplyRequest) (MSAApplyResponse, error)
+	addr        string
+	state       ViewerState
+	srv         *http.Server
+	ln          net.Listener
+	msaApplyFn  func(context.Context, string, MSAApplyRequest) (MSAApplyResponse, error)
+	treeApplyFn func(context.Context, string, MSAApplyRequest) (MSAApplyResponse, error)
 }
 
 type ViewerSessionStatus struct {
@@ -95,6 +96,39 @@ func (v *ViewerServer) SetMSAApplyHandler(fn func(context.Context, string, MSAAp
 	}
 	v.state.mu.Lock()
 	v.msaApplyFn = fn
+	v.state.mu.Unlock()
+}
+
+func (v *ViewerServer) SetTreeApplyHandler(fn func(context.Context, string, MSAApplyRequest) (MSAApplyResponse, error)) {
+	if v == nil {
+		return
+	}
+	v.state.mu.Lock()
+	v.treeApplyFn = fn
+	v.state.mu.Unlock()
+}
+
+// UpdatePayload publishes label-only metadata edits without changing the
+// payload timestamp. The Reactree instance can redraw its labels while
+// preserving its current topology, zoom, and other viewer state.
+func (v *ViewerServer) UpdatePayload(sessionID string, payload ViewerPayload) {
+	if v == nil {
+		return
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return
+	}
+	payload.SessionID = sessionID
+	v.state.mu.Lock()
+	if v.state.payloads == nil {
+		v.state.payloads = map[string]ViewerPayload{}
+	}
+	v.state.payloads[sessionID] = payload
+	v.normalizeMSAStateLocked(sessionID, payload)
+	v.state.seq++
+	v.state.sessions[sessionID] = v.state.seq
+	v.state.broadcastLocked()
 	v.state.mu.Unlock()
 }
 
@@ -284,6 +318,8 @@ func (v *ViewerServer) handleSession(w http.ResponseWriter, r *http.Request) {
 		v.handleMSASelectionGet(w, r, sessionID)
 	case len(parts) == 3 && parts[1] == "msa" && parts[2] == "apply" && r.Method == http.MethodPost:
 		v.handleMSAApplyPost(w, r, sessionID)
+	case len(parts) == 3 && parts[1] == "tree" && parts[2] == "apply" && r.Method == http.MethodPost:
+		v.handleTreeApplyPost(w, r, sessionID)
 	default:
 		http.NotFound(w, r)
 	}
@@ -950,6 +986,73 @@ func (v *ViewerServer) handleMSAApplyPost(w http.ResponseWriter, r *http.Request
 		}
 	}
 	resp, err := applyFn(r.Context(), sessionID, cleanReq)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func (v *ViewerServer) handleTreeApplyPost(w http.ResponseWriter, r *http.Request, sessionID string) {
+	defer r.Body.Close()
+	var req MSAApplyRequest
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<20))
+	if err := decoder.Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(req.Rows) > 10000 {
+		http.Error(w, "tree apply contains too many rows", http.StatusRequestEntityTooLarge)
+		return
+	}
+	v.state.mu.RLock()
+	payload := v.state.payloads[sessionID]
+	applyFn := v.treeApplyFn
+	v.state.mu.RUnlock()
+	if payload.SessionID == "" {
+		http.Error(w, "tree viewer payload is unavailable", http.StatusNotFound)
+		return
+	}
+	if req.PayloadUpdatedAt == "" || req.PayloadUpdatedAt != payload.UpdatedAt.Format(time.RFC3339Nano) {
+		http.Error(w, "tree has been refreshed; reload before applying", http.StatusConflict)
+		return
+	}
+	if applyFn == nil {
+		http.Error(w, "tree apply is unavailable for this viewer session", http.StatusServiceUnavailable)
+		return
+	}
+	known := make(map[string]InputRecord, len(payload.Metadata.Records))
+	for _, record := range payload.Metadata.Records {
+		if taxonID := strings.TrimSpace(record.TaxonID); taxonID != "" {
+			known[taxonID] = record
+		}
+	}
+	clean := MSAApplyRequest{PayloadUpdatedAt: req.PayloadUpdatedAt, Rows: make([]MSAApplyRow, 0, len(known))}
+	seen := make(map[string]bool, len(known))
+	for _, row := range req.Rows {
+		taxonID := strings.TrimSpace(row.TaxonID)
+		record, ok := known[taxonID]
+		if !ok || seen[taxonID] || row.CanvasItemIndex == nil || row.CanvasRow == nil || *row.CanvasItemIndex != record.CanvasItemIndex+1 || *row.CanvasRow != record.CanvasRow+1 {
+			continue
+		}
+		seen[taxonID] = true
+		row.TaxonID = taxonID
+		row.State = normalizeMSASelectionState(row.State)
+		if row.State == "" {
+			row.State = "red"
+		}
+		row.Name = strings.TrimSpace(firstNonEmpty(row.DisplayName, row.Name, jalviewRecordDisplayName(record)))
+		row.DisplayName = row.Name
+		row.CanvasItemIndex = intPointer(record.CanvasItemIndex)
+		row.CanvasRow = intPointer(record.CanvasRow)
+		clean.Rows = append(clean.Rows, row)
+	}
+	if len(clean.Rows) != len(known) {
+		http.Error(w, "tree apply must include every current sequence", http.StatusBadRequest)
+		return
+	}
+	resp, err := applyFn(r.Context(), sessionID, clean)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

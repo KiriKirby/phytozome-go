@@ -6,7 +6,7 @@ const (
 	PHgoDisplayNameSource    = "phgo_label_format"
 	YTDisplayNameSource      = "yt_label_format"
 	YTV2DisplayNameSource    = "yt_v2_label_format"
-	DefaultDisplayNameSource = PHgoDisplayNameSource
+	DefaultDisplayNameSource = "head"
 	DefaultAlignmentMethod   = AlignmentClustalW
 	DefaultTreeMethod        = TreeNeighborJoining
 	DefaultConversionTarget  = ConversionTargetProtein

@@ -699,6 +699,87 @@ func (w *BlastWizard) installCanvasTreeMSAApplyHandlerOnServer(server *phylo.Vie
 		server.SetMSAState(w.canvasTreeSessionID(), w.canvasTreeMSAState)
 		return phylo.MSAApplyResponse{Accepted: true, Refreshing: false, Message: "MSA selection applied."}, nil
 	})
+	server.SetTreeApplyHandler(func(applyCtx context.Context, sessionID string, req phylo.MSAApplyRequest) (phylo.MSAApplyResponse, error) {
+		if state == nil {
+			return phylo.MSAApplyResponse{}, fmt.Errorf("canvas state is unavailable")
+		}
+		w.canvasTreeMSAApplyMu.Lock()
+		defer w.canvasTreeMSAApplyMu.Unlock()
+		if req.PayloadUpdatedAt == "" || req.PayloadUpdatedAt != server.GetMSAState(sessionID).PayloadUpdatedAt {
+			return phylo.MSAApplyResponse{}, fmt.Errorf("tree has been refreshed; reload before applying")
+		}
+		selectionChanged := canvasTreeApplyChangesSelection(*state, req)
+		changed := w.applyMSASelectionToCanvasState(state, req)
+		if !changed {
+			return phylo.MSAApplyResponse{Accepted: true, Refreshing: false, Message: "Tree changes are already applied."}, nil
+		}
+		selected, msaFlags := canvasSelectionMasks(state.Items)
+		w.prompt.UpdateOpenCanvasSelection(selected, msaFlags)
+		if selectionChanged {
+			treeSettings := phylo.DefaultTreeSettings()
+			if settings != nil {
+				treeSettings = *settings
+			}
+			run := w.canvasTreeMSAApplyRun
+			if run == nil {
+				run = func(runCtx context.Context, runState canvasLaunchState, runSettings phylo.TreeSettings) error {
+					return w.refreshCanvasTreeForMSAApply(runCtx, runState, runSettings)
+				}
+			}
+			if err := run(applyCtx, *state, treeSettings); err != nil {
+				return phylo.MSAApplyResponse{}, err
+			}
+			if !w.canvasTreeLastPayload.UpdatedAt.IsZero() || strings.TrimSpace(w.canvasTreeLastPayload.AlignedFASTA) != "" {
+				w.canvasTreeLastMSAPayload = w.canvasTreeLastPayload
+			}
+			w.canvasTreeMSAState = canvasMSAStateFromItems(state.Items, w.canvasTreeLastMSAPayload)
+			server.SetMSAState(w.canvasTreeSessionID(), w.canvasTreeMSAState)
+			return phylo.MSAApplyResponse{Accepted: true, Refreshing: false, Message: "Tree selection applied and refreshed."}, nil
+		}
+
+		// Names affect presentation only. Keep the payload timestamp and Newick
+		// stable so the browser updates label props without remounting Reactree.
+		payload := w.canvasTreeLastPayload
+		nameByTaxon := make(map[string]string, len(req.Rows))
+		for _, row := range req.Rows {
+			nameByTaxon[strings.TrimSpace(row.TaxonID)] = strings.TrimSpace(firstNonEmpty(row.DisplayName, row.Name))
+		}
+		for index := range payload.Metadata.Records {
+			if name := nameByTaxon[strings.TrimSpace(payload.Metadata.Records[index].TaxonID)]; name != "" {
+				payload.Metadata.Records[index].DisplayName = name
+				payload.Metadata.Records[index].BaseDisplayName = name
+			}
+		}
+		payload.Metadata.GeneratedAt = time.Now()
+		w.canvasTreeLastPayload = payload
+		w.canvasTreeLastMSAPayload = payload
+		w.canvasTreeLastPlan.Records = append([]phylo.InputRecord(nil), payload.Metadata.Records...)
+		w.canvasTreeLastPlan.Metadata = payload.Metadata
+		server.UpdatePayload(sessionID, payload)
+		w.canvasTreeMSAState = canvasMSAStateFromItems(state.Items, payload)
+		server.SetMSAState(sessionID, w.canvasTreeMSAState)
+		return phylo.MSAApplyResponse{Accepted: true, Refreshing: false, Message: "Display names applied."}, nil
+	})
+}
+
+func canvasTreeApplyChangesSelection(state canvasLaunchState, req phylo.MSAApplyRequest) bool {
+	selectedByCanvas := make(map[[2]int]bool, len(req.Rows))
+	for _, row := range req.Rows {
+		if row.CanvasItemIndex == nil || row.CanvasRow == nil {
+			continue
+		}
+		selectedByCanvas[[2]int{*row.CanvasItemIndex, *row.CanvasRow}] = strings.EqualFold(strings.TrimSpace(row.State), "green")
+	}
+	for itemIndex := range state.Items {
+		selected := normalizeCanvasSelection(state.Items[itemIndex].Selected, len(state.Items[itemIndex].Rows))
+		for rowIndex := range state.Items[itemIndex].Rows {
+			want, ok := selectedByCanvas[[2]int{itemIndex, rowIndex}]
+			if ok && selected[rowIndex] != want {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (w *BlastWizard) applyMSASelectionToCanvasState(state *canvasLaunchState, req phylo.MSAApplyRequest) bool {

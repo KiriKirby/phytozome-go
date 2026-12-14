@@ -18,4 +18,4 @@
 
 ## 运行时策略
 
-主程序只消费已发布、带 manifest SHA-256/size 校验的 PGD。biblioD 不参与运行时网络回退；这样可以避免历史错误、重复或非完整片段污染搜索结果。原始下载副本保留在仓库根目录 `biblioD.html` 作为审计证据。
+主程序只消费已发布、带 manifest SHA-256/size 校验的 PGD。biblioD 不参与运行时网络回退；这样可以避免历史错误、重复或非完整片段污染搜索结果。原始下载副本保留在 `docs/dc/sources/biblioD.html` 作为审计证据。

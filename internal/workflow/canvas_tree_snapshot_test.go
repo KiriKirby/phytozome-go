@@ -2119,6 +2119,37 @@ func TestApplyMSASelectionToCanvasStateUpdatesCanvasSelection(t *testing.T) {
 	}
 }
 
+func TestCanvasTreeNameOnlyApplyDoesNotChangeSelectionDecision(t *testing.T) {
+	w := NewBlastWizard(nil)
+	w.canvasTreeLastPlan = phylo.RunPlan{Records: []phylo.InputRecord{{
+		TaxonID: "taxon-1", DisplayName: "before", OriginalHead: "one item", CanvasItemIndex: 0, CanvasRow: 0,
+	}}}
+	state := canvasLaunchState{Items: []model.CanvasItem{{
+		Title: "one item", Selected: []bool{true},
+		Rows: []model.CanvasRow{{Kind: model.CanvasKindFasta, DisplayName: "before"}},
+	}}}
+	item, row := 0, 0
+	req := phylo.MSAApplyRequest{Rows: []phylo.MSAApplyRow{{
+		TaxonID: "taxon-1", DisplayName: "after", State: "green",
+		CanvasItemIndex: &item, CanvasRow: &row,
+	}}}
+	if canvasTreeApplyChangesSelection(state, req) {
+		t.Fatal("name-only Apply should not request a tree recomputation")
+	}
+	selectionReq := req
+	selectionReq.Rows = append([]phylo.MSAApplyRow(nil), req.Rows...)
+	selectionReq.Rows[0].State = "red"
+	if !canvasTreeApplyChangesSelection(state, selectionReq) {
+		t.Fatal("selection change should request a tree recomputation")
+	}
+	if !w.applyMSASelectionToCanvasState(&state, req) {
+		t.Fatal("name-only Apply should update the Canvas display name")
+	}
+	if !state.Items[0].Selected[0] || state.Items[0].Rows[0].DisplayName != "after" || !state.Items[0].Rows[0].DisplayNameLocked {
+		t.Fatalf("name-only Apply changed the wrong Canvas state: %#v", state.Items[0])
+	}
+}
+
 func TestApplyMSASelectionToCanvasStateUsesCanvasItemIndexWithDuplicateTitles(t *testing.T) {
 	w := NewBlastWizard(nil)
 	w.canvasTreeLastPlan = phylo.RunPlan{Records: []phylo.InputRecord{

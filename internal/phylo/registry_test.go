@@ -130,6 +130,12 @@ func TestNormalizeTreeSettingsForKindFallsBackToDefaultTreeMethod(t *testing.T) 
 	}
 }
 
+func TestDefaultTreeSettingsUseOriginalHeaderColumn(t *testing.T) {
+	if got := DefaultTreeSettings().DisplayNameSource; got != "head" {
+		t.Fatalf("default display-name source = %q, want head", got)
+	}
+}
+
 func TestNormalizeTreeSettingsDropsParametersOutsideCurrentMethodDefinition(t *testing.T) {
 	settings := NormalizeTreeSettingsForKind(TreeSettings{
 		AlignmentMethod: AlignmentMUSCLE,
