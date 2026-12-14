@@ -977,7 +977,7 @@ func TestViewerTreeApplyRequiresCurrentPayloadAndExactCanvasCoordinates(t *testi
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("valid tree apply status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
-	if len(applied.Rows) != 2 || applied.Rows[0].TaxonID != "first" || applied.Rows[0].DisplayName != "renamed one" || applied.Rows[1].TaxonID != "second" || applied.Rows[1].DisplayName != "renamed two" {
+	if len(applied.Rows) != 2 || applied.Rows[0].TaxonID != "first" || applied.Rows[0].DisplayName != "renamed one" || applied.Rows[1].TaxonID != "second" || applied.Rows[1].DisplayName != "renamed two" || applied.Rows[1].State != "yellow" {
 		t.Fatalf("handler rows = %#v, want payload identity and submitted names", applied.Rows)
 	}
 

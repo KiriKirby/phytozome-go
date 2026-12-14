@@ -372,6 +372,83 @@ func filterMainSpeciesOptions(query string, options []MainSpeciesOption) []MainS
 	return filterMainSpeciesOptionsForDatabase(query, options, "")
 }
 
+// mainSpeciesCandidateTable keeps the two-line candidate presentation while
+// treating both visual lines as one mouse target. Its own logical offset avoids
+// relying on Table.CellAt after wheel scrolling, which can observe a stale
+// draw-time row layout while a modal is being redrawn asynchronously.
+type mainSpeciesCandidateTable struct {
+	*tview.Table
+	itemCount int
+	onChoose  func(int)
+}
+
+func newMainSpeciesCandidateTable() *mainSpeciesCandidateTable {
+	return &mainSpeciesCandidateTable{Table: tview.NewTable().SetBorders(false).SetSelectable(false, false)}
+}
+
+func (t *mainSpeciesCandidateTable) setItemCount(count int) {
+	t.itemCount = max(0, count)
+}
+
+func (t *mainSpeciesCandidateTable) MouseHandler() func(tview.MouseAction, *tcell.EventMouse, func(tview.Primitive)) (bool, tview.Primitive) {
+	return t.WrapMouseHandler(func(action tview.MouseAction, event *tcell.EventMouse, setFocus func(tview.Primitive)) (bool, tview.Primitive) {
+		if event == nil || !t.InRect(event.Position()) {
+			return false, nil
+		}
+		rowOffset, columnOffset := t.GetOffset()
+		candidateOffset := rowOffset / 2
+		switch action {
+		case tview.MouseScrollUp:
+			candidateOffset = max(0, candidateOffset-1)
+			t.SetOffset(candidateOffset*2, columnOffset)
+			return true, t
+		case tview.MouseScrollDown:
+			_, _, _, height := t.GetInnerRect()
+			visibleItems := max(1, height/2)
+			maxOffset := max(0, t.itemCount-visibleItems)
+			candidateOffset = min(maxOffset, candidateOffset+1)
+			t.SetOffset(candidateOffset*2, columnOffset)
+			return true, t
+		case tview.MouseLeftDown:
+			if setFocus != nil {
+				setFocus(t)
+			}
+			return true, t
+		case tview.MouseLeftClick:
+			if setFocus != nil {
+				setFocus(t)
+			}
+			_, innerY, _, innerHeight := t.GetInnerRect()
+			_, mouseY := event.Position()
+			visualRow := mouseY - innerY
+			if visualRow < 0 || visualRow >= innerHeight {
+				return true, t
+			}
+			index := candidateOffset + visualRow/2
+			if index >= 0 && index < t.itemCount && t.onChoose != nil {
+				t.onChoose(index)
+			}
+			return true, t
+		}
+		return false, nil
+	})
+}
+
+func speciesCandidateOffsetForSelection(currentOffset, selectedIndex, itemCount, viewportHeight int) int {
+	if itemCount <= 0 || viewportHeight <= 0 {
+		return 0
+	}
+	visibleItems := max(1, viewportHeight/2)
+	maxOffset := max(0, itemCount-visibleItems)
+	offset := min(max(0, currentOffset), maxOffset)
+	if selectedIndex < offset {
+		offset = selectedIndex
+	} else if selectedIndex >= offset+visibleItems {
+		offset = selectedIndex - visibleItems + 1
+	}
+	return min(max(0, offset), maxOffset)
+}
+
 func filterMainSpeciesOptionsForDatabase(query string, options []MainSpeciesOption, databaseID string) []MainSpeciesOption {
 	query = strings.ToLower(strings.TrimSpace(query))
 	category := ""
@@ -950,15 +1027,7 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 		setFocusBorder(input.Box, true)
 		attachFocusBorder(input.Box)
 		inputFrame := clipPrimitive(input)
-		// A native List keeps one logical entry per species. The previous
-		// two-row Table representation drifted after mouse scrolling because
-		// its screen rows no longer matched the candidate indices.
-		results := tview.NewList().ShowSecondaryText(true)
-		results.SetMainTextColor(tview.Styles.PrimaryTextColor)
-		results.SetSecondaryTextColor(tview.Styles.SecondaryTextColor)
-		results.SetSelectedFocusOnly(true)
-		results.SetSelectedTextColor(colorActionText)
-		results.SetSelectedBackgroundColor(colorAction)
+		results := newMainSpeciesCandidateTable()
 		results.SetBorder(true)
 		results.SetTitle(" Candidates ")
 		results.SetTitleAlign(tview.AlignCenter)
@@ -1010,17 +1079,29 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 		}
 		var render func()
 		render = func() {
+			currentRowOffset, currentColumnOffset := results.GetOffset()
 			results.Clear()
 			if loading {
-				results.AddItem("- Loading", "Fetching candidates from the selected database.", 0, nil)
+				results.setItemCount(0)
+				results.SetCell(0, 0, tview.NewTableCell("- Loading").SetTextColor(colorAction).SetSelectable(false))
+				results.SetCell(1, 0, tview.NewTableCell("  Fetching candidates from the selected database.").SetTextColor(tview.Styles.SecondaryTextColor).SetSelectable(false))
 				return
 			}
 			if len(filtered) == 0 {
-				results.AddItem("- No matches", "Edit the search box to search again.", 0, nil)
+				results.setItemCount(0)
+				results.SetCell(0, 0, tview.NewTableCell("- No matches").SetTextColor(tview.Styles.PrimaryTextColor).SetSelectable(false))
+				results.SetCell(1, 0, tview.NewTableCell("  Edit the search box to search again.").SetTextColor(tview.Styles.SecondaryTextColor).SetSelectable(false))
 				status.SetText("No matching species.")
 				return
 			}
+			results.setItemCount(len(filtered))
 			for i, option := range filtered {
+				nameStyle := tview.Styles.PrimaryTextColor
+				detailStyle := tview.Styles.SecondaryTextColor
+				if i == selected {
+					nameStyle = colorAction
+					detailStyle = colorAction
+				}
 				prefix := ""
 				if !useSearch && i < 9 {
 					prefix = fmt.Sprintf("%d. ", i+1)
@@ -1028,10 +1109,15 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 				label := prefix + option.Label
 				if option.Disabled {
 					label += " [no data]"
+					nameStyle = colorMuted
+					detailStyle = colorMuted
 				}
-				results.AddItem(label, indentSecondary(option.Description), 0, nil)
+				results.SetCell(i*2, 0, tview.NewTableCell(label).SetTextColor(nameStyle).SetExpansion(1).SetSelectable(false))
+				results.SetCell(i*2+1, 0, tview.NewTableCell(indentSecondary(option.Description)).SetTextColor(detailStyle).SetExpansion(1).SetSelectable(false))
 			}
-			results.SetCurrentItem(selected)
+			_, _, _, height := results.GetInnerRect()
+			candidateOffset := speciesCandidateOffsetForSelection(currentRowOffset/2, selected, len(filtered), height)
+			results.SetOffset(candidateOffset*2, currentColumnOffset)
 			if useSearch {
 				status.SetText(fmt.Sprintf("%d candidate(s). Type to filter, Up/Down selects, Enter sets species, Esc closes.", len(filtered)))
 			} else {
@@ -1076,15 +1162,12 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 			close()
 			rebuild()
 		}
-		results.SetSelectedFunc(func(index int, _, _ string, _ rune) {
-			selected = index
-			confirm()
-		})
-		results.SetChangedFunc(func(index int, _, _ string, _ rune) {
+		results.onChoose = func(index int) {
 			if index >= 0 && index < len(filtered) {
 				selected = index
+				render()
 			}
-		})
+		}
 		input.SetChangedFunc(func(string) {
 			selected = 0
 			applyFilter()
@@ -1165,7 +1248,9 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 					status.SetTextColor(colorMuted)
 					status.SetText("Load failed: " + err.Error())
 					results.Clear()
-					results.AddItem("- Load failed", err.Error(), 0, nil)
+					results.setItemCount(0)
+					results.SetCell(0, 0, tview.NewTableCell("- Load failed").SetTextColor(colorMuted).SetSelectable(false))
+					results.SetCell(1, 0, tview.NewTableCell("  "+err.Error()).SetTextColor(tview.Styles.SecondaryTextColor).SetSelectable(false))
 					return
 				}
 				options = normalizeMainSpeciesOptions(loaded)

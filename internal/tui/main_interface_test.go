@@ -519,6 +519,34 @@ func TestMainGridMouseWheelScrollsRowsAndColumns(t *testing.T) {
 	}
 }
 
+func TestSpeciesCandidateTableClickUsesScrolledLogicalItem(t *testing.T) {
+	table := newMainSpeciesCandidateTable()
+	table.SetBorder(true)
+	table.SetRect(0, 0, 40, 8)
+	table.setItemCount(10)
+	for index := 0; index < 10; index++ {
+		table.SetCell(index*2, 0, tview.NewTableCell("name"))
+		table.SetCell(index*2+1, 0, tview.NewTableCell("description"))
+	}
+	table.SetOffset(4, 0) // Candidate 2 is the first visible two-line item.
+	selected := -1
+	table.onChoose = func(index int) { selected = index }
+	innerX, innerY, _, _ := table.GetInnerRect()
+	consumed, _ := table.MouseHandler()(tview.MouseLeftClick, tcell.NewEventMouse(innerX+1, innerY+2, tcell.ButtonNone, 0), func(tview.Primitive) {})
+	if !consumed || selected != 3 {
+		t.Fatalf("scrolled click selected candidate %d, consumed=%v; want candidate 3", selected, consumed)
+	}
+}
+
+func TestSpeciesCandidateOffsetKeepsKeyboardSelectionVisible(t *testing.T) {
+	if got := speciesCandidateOffsetForSelection(0, 4, 10, 6); got != 2 {
+		t.Fatalf("downward offset = %d, want 2", got)
+	}
+	if got := speciesCandidateOffsetForSelection(5, 2, 10, 6); got != 2 {
+		t.Fatalf("upward offset = %d, want 2", got)
+	}
+}
+
 func TestMainExploreTabHasUntitledContentFrame(t *testing.T) {
 	state := MainInterfaceState{Explore: MainExploreState{Tool: "open_session"}}
 	module, _ := buildMainExploreTab(tview.NewApplication(), &state)

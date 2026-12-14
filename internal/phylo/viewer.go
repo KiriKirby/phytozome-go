@@ -1039,8 +1039,10 @@ func (v *ViewerServer) handleTreeApplyPost(w http.ResponseWriter, r *http.Reques
 		seen[taxonID] = true
 		row.TaxonID = taxonID
 		row.State = normalizeMSASelectionState(row.State)
-		if row.State == "" {
-			row.State = "red"
+		// Tree-list exclusions have the same provenance as an MSA Apply:
+		// unchecked in the external sequence editor, therefore yellow in Canvas.
+		if row.State != "green" {
+			row.State = "yellow"
 		}
 		row.Name = strings.TrimSpace(firstNonEmpty(row.DisplayName, row.Name, jalviewRecordDisplayName(record)))
 		row.DisplayName = row.Name

@@ -23,4 +23,6 @@ sequence list. Apply requires the current payload timestamp and the complete
 set of stable taxon IDs with exact one-based Canvas coordinates. Selection
 changes update the shared Canvas/MSA selection and recompute the tree; name
 only changes update viewer metadata while preserving the tree payload timestamp
-and Reactree instance. Ctrl/Command+wheel is left to native browser zoom.
+and Reactree instance. Tree-list exclusions use the MSA yellow state. Hovering
+a tree leaf name scrolls and highlights its row in the side list. Ctrl/Command+
+wheel is left to native browser zoom.
