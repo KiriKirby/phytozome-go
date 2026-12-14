@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"github.com/KiriKirby/phytozome-go/internal/ncbi"
@@ -23,10 +24,11 @@ type MainInterfacePage struct {
 	Info          StartupInfo
 	State         MainInterfaceState
 	SpeciesLoader MainSpeciesLoader
-	// SpeciesPreflight runs before the species modal is created.  It is used
-	// for database installation/update gates so a download page never gets
-	// mounted underneath the species selector.
-	SpeciesPreflight func(context.Context, MainSpeciesRequest) error
+	// SpeciesPreflight checks and, after explicit confirmation, installs a
+	// database needed by the species selector.  It must not start another TUI
+	// application: RunMainInterfacePage owns the confirmation and progress
+	// overlays so one terminal has exactly one event loop.
+	SpeciesPreflight MainSpeciesPreflight
 }
 
 type MainInterfaceResult struct {
@@ -43,6 +45,20 @@ const (
 )
 
 type MainSpeciesLoader func(context.Context, MainSpeciesRequest) ([]MainSpeciesOption, error)
+
+type MainSpeciesPreflight func(context.Context, MainSpeciesRequest, bool, func(MainSpeciesPreflightProgress)) (MainSpeciesPreflightStatus, error)
+
+type MainSpeciesPreflightStatus struct {
+	Ready   bool
+	Title   string
+	Message string
+}
+
+type MainSpeciesPreflightProgress struct {
+	Current int64
+	Total   int64
+	Message string
+}
 
 type MainSpeciesOption struct {
 	Key         string
@@ -593,6 +609,8 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 	var actionRow *buttonRowPrimitive
 	var modalKeyHandler func(*tcell.EventKey) bool
 	var speciesLoadSeq atomic.Uint64
+	var speciesPreflightSeq atomic.Uint64
+	speciesPreflightReady := make(map[string]bool)
 	var focusCurrentModule func()
 	var syncModuleFocus func(tview.Primitive)
 	var lockedDropDown *tview.DropDown
@@ -992,7 +1010,8 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 			body.invalidateLayout()
 		}
 	}
-	showSpeciesModal := func(tab string) {
+	var showSpeciesModal func(string)
+	showSpeciesModal = func(tab string) {
 		state.ActiveTab = normalizeMainTab(tab)
 		request := MainSpeciesRequest{Mode: "keyword", DatabaseID: state.Keyword.DatabaseID, Row: state.Keyword.Grid.ActiveRow}
 		if state.ActiveTab == "blast" {
@@ -1002,11 +1021,123 @@ func RunMainInterfacePage(page MainInterfacePage) (MainInterfaceResult, error) {
 			showModal("Species", "Species selection is not available in this build.")
 			return
 		}
-		if page.SpeciesPreflight != nil {
-			if err := page.SpeciesPreflight(context.Background(), request); err != nil {
-				showModal("CYP database", err.Error())
-				return
+		preflightKey := strings.ToLower(strings.TrimSpace(request.Mode + ":" + request.DatabaseID))
+		if page.SpeciesPreflight != nil && !speciesPreflightReady[preflightKey] {
+			var startPreflight func(bool)
+			startPreflight = func(download bool) {
+				seq := speciesPreflightSeq.Add(1)
+				ctx, cancel := context.WithCancel(context.Background())
+				progressText := textPanel("CYP database", "Checking the CYP database...")
+				progressText.SetScrollable(true)
+				modalBody := newButtonFlex()
+				modalBody.SetBorder(true)
+				modalBody.SetTitle(" CYP database ")
+				modalBody.SetTitleAlign(tview.AlignCenter)
+				setFocusBorder(modalBody.Box, true)
+				attachFocusBorder(modalBody.Box)
+				modalBody.AddItem(progressText, 0, 1, true)
+				closeProgress := func() {
+					cancel()
+					speciesPreflightSeq.Add(1)
+					modalKeyHandler = nil
+					setPageRoot(app, root)
+					focusCurrentModule()
+				}
+				buttons := buttonRow(buttonSpec{Label: ButtonCancel, Shortcut: ShortcutBack, Action: closeProgress, Visible: true})
+				addButtonRow(modalBody, buttons)
+				setPageRoot(app, overlayRootOn(root, modalBody, 90, 18))
+				app.SetFocus(buttons)
+				modalKeyHandler = func(event *tcell.EventKey) bool {
+					if event == nil {
+						return true
+					}
+					if event.Key() == tcell.KeyEscape {
+						closeProgress()
+						return true
+					}
+					if buttonRowHandlesShortcut(buttons, event) {
+						return true
+					}
+					return true
+				}
+				var lastProgressDraw atomic.Int64
+				go func() {
+					status, err := page.SpeciesPreflight(ctx, request, download, func(progress MainSpeciesPreflightProgress) {
+						now := time.Now().UnixMilli()
+						last := lastProgressDraw.Load()
+						if progress.Total <= 0 || progress.Current < progress.Total {
+							if now-last < 75 || !lastProgressDraw.CompareAndSwap(last, now) {
+								return
+							}
+						}
+						message := strings.TrimSpace(progress.Message)
+						if message == "" {
+							message = "Downloading CYP database..."
+						}
+						if progress.Total > 0 {
+							percent := float64(progress.Current) * 100 / float64(progress.Total)
+							message = fmt.Sprintf("%s\n\n%.1f%%  (%d / %d bytes)", message, percent, progress.Current, progress.Total)
+						}
+						_ = app.QueueUpdateDraw(func() {
+							if speciesPreflightSeq.Load() == seq {
+								progressText.SetText(message)
+							}
+						})
+					})
+					_ = app.QueueUpdateDraw(func() {
+						if speciesPreflightSeq.Load() != seq {
+							return
+						}
+						cancel()
+						modalKeyHandler = nil
+						if err != nil {
+							setPageRoot(app, root)
+							showModal("CYP database", err.Error())
+							return
+						}
+						if status.Ready {
+							speciesPreflightReady[preflightKey] = true
+							setPageRoot(app, root)
+							showSpeciesModal(tab)
+							return
+						}
+						confirmBody := newButtonFlex()
+						confirmBody.SetBorder(true)
+						confirmBody.SetTitle(" " + trimColon(status.Title) + " ")
+						confirmBody.SetTitleAlign(tview.AlignCenter)
+						setFocusBorder(confirmBody.Box, true)
+						attachFocusBorder(confirmBody.Box)
+						confirmBody.AddItem(textPanel(status.Title, status.Message).SetScrollable(true), 0, 1, true)
+						closeConfirm := func() {
+							speciesPreflightSeq.Add(1)
+							modalKeyHandler = nil
+							setPageRoot(app, root)
+							focusCurrentModule()
+						}
+						confirmButtons := buttonRow(
+							buttonSpec{Label: ButtonBack, Shortcut: ShortcutBack, Action: closeConfirm, Visible: true},
+							buttonSpec{Label: "Download", Shortcut: ShortcutConfirm, Action: func() { startPreflight(true) }, Visible: true, Primary: true},
+						)
+						addButtonRow(confirmBody, confirmButtons)
+						setPageRoot(app, overlayRootOn(root, confirmBody, 90, 18))
+						app.SetFocus(confirmButtons)
+						modalKeyHandler = func(event *tcell.EventKey) bool {
+							if event == nil {
+								return true
+							}
+							if buttonRowHandlesShortcut(confirmButtons, event) {
+								return true
+							}
+							if event.Key() == tcell.KeyEscape {
+								closeConfirm()
+							}
+							return true
+						}
+					})
+				}()
 			}
+			startPreflight(false)
+			return
 		}
 		seq := speciesLoadSeq.Add(1)
 		ctx, cancel := context.WithCancel(context.Background())

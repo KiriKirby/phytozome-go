@@ -115,19 +115,45 @@ func (w *BlastWizard) runNewMainInterface(ctx context.Context) error {
 	}
 }
 
-// mainInterfaceSpeciesPreflight completes CYP installation before the species
-// modal is mounted. This keeps the download/progress page and the selector as
-// separate roots, eliminating the redraw/flicker caused by overlaying them.
-func (w *BlastWizard) mainInterfaceSpeciesPreflight(parent context.Context) func(context.Context, tui.MainSpeciesRequest) error {
-	return func(ctx context.Context, request tui.MainSpeciesRequest) error {
+// mainInterfaceSpeciesPreflight reports CYP installation state and performs a
+// confirmed download without creating a nested TUI application. The main page
+// owns its confirmation and progress overlays, which keeps mouse and keyboard
+// input on one event loop.
+func (w *BlastWizard) mainInterfaceSpeciesPreflight(parent context.Context) tui.MainSpeciesPreflight {
+	return func(ctx context.Context, request tui.MainSpeciesRequest, download bool, progress func(tui.MainSpeciesPreflightProgress)) (tui.MainSpeciesPreflightStatus, error) {
 		if !strings.EqualFold(strings.TrimSpace(request.DatabaseID), "cyp") {
-			return nil
+			return tui.MainSpeciesPreflightStatus{Ready: true}, nil
 		}
 		if parent != nil {
 			ctx = mergeContexts(parent, ctx)
 		}
 		client := cyp.NewClient(w.httpClient)
-		return w.ensureCYPDatabaseInteractive(ctx, client, prompt.ErrBackToDatabaseSelection)
+		status, err := client.CheckDatabase(ctx)
+		if err != nil {
+			return tui.MainSpeciesPreflightStatus{}, err
+		}
+		if status.Ready {
+			return tui.MainSpeciesPreflightStatus{Ready: true}, nil
+		}
+		title := "CYP database required"
+		message := "The CYP/P450 database is not installed locally. Download it now?"
+		if status.LocalSize > 0 || status.UpdateAvailable {
+			title = "CYP database update available"
+			message = fmt.Sprintf("A newer or incomplete CYP/P450 database is available.\n\nLocal file: %s\nDownload/update it now?", status.LocalPath)
+		}
+		pending := tui.MainSpeciesPreflightStatus{Title: title, Message: message}
+		if !download {
+			return pending, nil
+		}
+		err = client.DownloadDatabase(ctx, func(p cyp.DownloadProgress) {
+			if progress != nil {
+				progress(tui.MainSpeciesPreflightProgress{Current: p.Current, Total: p.Total, Message: p.Message})
+			}
+		})
+		if err != nil {
+			return pending, err
+		}
+		return tui.MainSpeciesPreflightStatus{Ready: true}, nil
 	}
 }
 
