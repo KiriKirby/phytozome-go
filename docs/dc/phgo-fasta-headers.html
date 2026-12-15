@@ -81,6 +81,7 @@
 										<p><a href="main-interface-data-sources.html">Main Interface and Data Sources</a></p>
 										<p><a href="input-formats.html">Input Formats and Batch Rules</a></p>
 										<p><a href="result-table-controls.html">Result Tables and Keyboard Controls</a></p>
+										<p><a href="column-reference.html">Column Reference</a></p>
 										<p><a href="blast-analysis-controls.html">External References, Family BLAST, and Filtering</a></p>
 										<p><a href="exports-cache-recovery.html">Exports, Reports, Cache, and Recovery</a></p>
 										<hr noshade color="#275317" size="1" align="right" width="80%">
@@ -100,7 +101,7 @@ MST...
 
 &gt;Arabidopsis_thaliana|AT2G37040.1(PAL1)
 MST...</pre><p>The first example is suited to Canvas re-import. The second is easier to read in generic sequence software but cannot carry Canvas row/title/display metadata.</p><p><b><font size="5" color="#275317">Round-trip checklist</font></b></p><ol><li>Use PHgo Canvas when the file will return to Canvas.</li><li>Use PHgo Lite for compact human-readable exchange.</li><li>Use Original only when downstream identity depends on the provider header.</li><li>Use Minimal or Display-name-only only with companion provenance.</li><li>Never manually remove <code>~</code> placeholders from a full PHgo header; field position is semantic.</li></ol><p><b><font size="5" color="#275317">Parser definition</font></b></p><p>The full parser requires exactly three slash-separated self fields and recognizes query marker, row, BLAST-source, and Canvas group shapes. Malformed group counts or missing required separators fall back to non-PHgo handling rather than partial guessing.</p><p align="center">
-																<font size="2">Last updated: October 9, 2026.</font></td>
+																<font size="2">Last updated: December 15, 2026.</font></td>
 											</tr>
 										</table>
 										</td>

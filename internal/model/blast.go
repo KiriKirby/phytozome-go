@@ -284,6 +284,7 @@ type BlastFilterSettings struct {
 type FamilyBlastSettings struct {
 	Enabled                    bool
 	GroupByDetectedPrefix      bool
+	MergeAllQueries            bool
 	MergeRowsByTarget          bool
 	KeepBestHitPerTarget       bool
 	PrependOnlyFirstQuery      bool
@@ -315,7 +316,7 @@ func DefaultFamilyBlastSettings() FamilyBlastSettings {
 		NormalizeInnerPunctuation:  true,
 		StripTerminalSubtypeSuffix: true,
 		KeepDistinctQuerySubgroups: false,
-		RankingTieBreakerOrder:     "reference,evalue,identity,coverage,bitscore",
+		RankingTieBreakerOrder:     DefaultFamilyRankingOrder,
 	}
 }
 

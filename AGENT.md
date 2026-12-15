@@ -16,6 +16,7 @@ Keep this file short. Put durable component behavior and workflow contracts in t
 - Lemna integration and service/API behavior: [doc2/agent/lemna.md](doc2/agent/lemna.md).
 - Database ownership, data sources and integration: [doc2/agent/databases.md](doc2/agent/databases.md).
 - Documentation, packaging and release process: [doc2/agent/release-process.md](doc2/agent/release-process.md).
+- Program F1/Help topic to Documentation Center URL registry: [doc2/help-links.md](doc2/help-links.md).
 - Current implementation notes, priorities and known risks: [doc2/agent/implementation-status.md](doc2/agent/implementation-status.md).
 
 When changing a component contract, update that component's own documentation and the component registry. Keep temporary probes, credentials, generated output and downloaded caches out of version control.

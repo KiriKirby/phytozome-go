@@ -1,6 +1,6 @@
 {
   "release_repository": "KiriKirby/phytozome-go-tree-viewer",
-  "release_tag": "v0.3.1",
-  "asset": "phytozome-go-tree-viewer_v0.3.1.zip",
-  "sha256": "1c3900ad5fb970e480577553c54ea6787afdf5d7b07c1f7fc23985a4d94f5c1f"
+  "release_tag": "v0.3.2",
+  "asset": "phytozome-go-tree-viewer_v0.3.2.zip",
+  "sha256": "28b070481457072df1856fc7b71b046dd2e9b7cd44cdca0618a1b613bf9547eb"
 }

@@ -476,11 +476,12 @@ func TestApplyFamilyBlastPlanMergesRunsByTarget(t *testing.T) {
 func TestApplyFamilyBlastPlanMergesTranscriptIsoformsByTargetGene(t *testing.T) {
 	prepared := []blastQueryItem{{LabelName: "C3H1"}, {LabelName: "C3H2"}}
 	runs := []blastQueryRun{
-		{Index: 1, Item: prepared[0], Results: model.BlastResult{Rows: []model.BlastResultRow{{Protein: "Sp9509d006g001100_T002", EValue: "1e-40", PercentIdentity: 70, LabelName: "C3H1"}}}},
-		{Index: 2, Item: prepared[1], Results: model.BlastResult{Rows: []model.BlastResultRow{{Protein: "Sp9509d006g001100_T001", EValue: "1e-30", PercentIdentity: 65, LabelName: "C3H2", InterProAccessions: "IPR0001"}}}},
+		{Index: 1, Item: prepared[0], Results: model.BlastResult{Rows: []model.BlastResultRow{{Protein: "Sp9509d006g001100", TranscriptID: "Sp9509d006g001100_T002", EValue: "1e-40", PercentIdentity: 70, LabelName: "C3H1", InterProConservedRegionStatus: "missing"}}}},
+		{Index: 2, Item: prepared[1], Results: model.BlastResult{Rows: []model.BlastResultRow{{Protein: "Sp9509d006g001100", TranscriptID: "Sp9509d006g001100_T001", EValue: "1e-30", PercentIdentity: 65, LabelName: "C3H2", InterProAccessions: "IPR0001", InterProConservedRegionStatus: "present"}}}},
 	}
 	settings := model.DefaultFamilyBlastSettings()
 	settings.UseInterProReference = true
+	settings.RankingTieBreakerOrder = "ircABCDN"
 	plan := &familyBlastPlan{
 		Settings: settings,
 		Groups:   []familyBlastGroup{{Name: "C3H", Indexes: []int{0, 1}, Labels: []string{"C3H1", "C3H2"}}},
@@ -489,8 +490,11 @@ func TestApplyFamilyBlastPlanMergesTranscriptIsoformsByTargetGene(t *testing.T) 
 	if len(mergedRuns) != 1 || len(mergedRuns[0].Results.Rows) != 1 {
 		t.Fatalf("transcript isoforms should merge to one target gene row: %#v", mergedRuns)
 	}
-	if got := mergedRuns[0].Results.Rows[0].Protein; got != "Sp9509d006g001100_T001" {
-		t.Fatalf("reference-supported isoform should win merge, got %q", got)
+	if got := mergedRuns[0].Results.Rows[0].TranscriptID; got != "Sp9509d006g001100_T001" {
+		t.Fatalf("reference-supported transcript should win merge, got %q", got)
+	}
+	if got := mergedRuns[0].Results.Rows[0].Protein; got != "Sp9509d006g001100" {
+		t.Fatalf("merged row should preserve its target Gene ID, got %q", got)
 	}
 }
 
@@ -521,6 +525,7 @@ func TestApplyFamilyBlastPlanUsesExternalReferenceEvidenceWhenMerging(t *testing
 	settings := model.DefaultFamilyBlastSettings()
 	settings.UseUniProtReference = true
 	settings.UseInterProReference = true
+	settings.RankingTieBreakerOrder = "ircABCDN,uenABN"
 	plan := &familyBlastPlan{
 		Settings: settings,
 		Groups:   []familyBlastGroup{{Name: "PAL", Indexes: []int{0, 1}, Labels: []string{"PAL1", "PAL2"}}},
@@ -531,6 +536,39 @@ func TestApplyFamilyBlastPlanUsesExternalReferenceEvidenceWhenMerging(t *testing
 	}
 	if got := mergedRuns[0].Results.Rows[0].LabelName; got != "PAL2" {
 		t.Fatalf("reference-supported row should win duplicate target merge, got %q", got)
+	}
+}
+
+func TestDetectFamilyBlastGroupsMergeAllQueries(t *testing.T) {
+	items := []blastQueryItem{{LabelName: "PAL1"}, {LabelName: "unrelated"}, {LabelName: "C4H2"}}
+	settings := model.DefaultFamilyBlastSettings()
+	settings.MergeAllQueries = true
+	groups := detectFamilyBlastGroups(items, settings)
+	if len(groups) != 1 || len(groups[0].Indexes) != len(items) || groups[0].Name != "All queries" {
+		t.Fatalf("merge-all groups = %#v", groups)
+	}
+}
+
+func TestMergeFamilyBlastRowsKeepsCompleteRankingTies(t *testing.T) {
+	settings := model.DefaultFamilyBlastSettings()
+	rows := []model.BlastResultRow{
+		{Protein: "GeneA", TranscriptID: "GeneA_T001", PercentIdentity: 80, AlignQueryLengthPercent: 90, EValue: "1e-20"},
+		{Protein: "GeneA", TranscriptID: "GeneA_T002", PercentIdentity: 80, AlignQueryLengthPercent: 90, EValue: "1e-20"},
+	}
+	merged := mergeFamilyBlastRowsByTarget(rows, settings)
+	if len(merged) != 2 {
+		t.Fatalf("complete ranking tie kept %d rows, want 2", len(merged))
+	}
+}
+
+func TestMergeFamilyBlastRowsDoesNotMergeDifferentGeneIDs(t *testing.T) {
+	settings := model.DefaultFamilyBlastSettings()
+	rows := []model.BlastResultRow{
+		{Protein: "GeneA_T001", PercentIdentity: 10},
+		{Protein: "GeneB_T001", PercentIdentity: 90},
+	}
+	if got := mergeFamilyBlastRowsByTarget(rows, settings); len(got) != 2 {
+		t.Fatalf("different Gene IDs merged unexpectedly: %#v", got)
 	}
 }
 

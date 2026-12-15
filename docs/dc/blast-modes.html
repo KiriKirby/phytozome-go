@@ -81,6 +81,7 @@
 										<p><a href="main-interface-data-sources.html">Main Interface and Data Sources</a></p>
 										<p><a href="input-formats.html">Input Formats and Batch Rules</a></p>
 										<p><a href="result-table-controls.html">Result Tables and Keyboard Controls</a></p>
+										<p><a href="column-reference.html">Column Reference</a></p>
 										<p><a href="blast-analysis-controls.html">External References, Family BLAST, and Filtering</a></p>
 										<p><a href="exports-cache-recovery.html">Exports, Reports, Cache, and Recovery</a></p>
 										<hr noshade color="#275317" size="1" align="right" width="80%">
@@ -96,7 +97,7 @@
 												<td><b>
 																<font size="6" color="#275317">
 																All BLAST Modes</font></b><p><b><font size="5" color="#275317">Program matrix</font></b></p><table border="1" width="100%"><tr><th>Query</th><th>Database</th><th>Program</th></tr><tr><td>Nucleotide</td><td>Nucleotide</td><td>blastn</td></tr><tr><td>Nucleotide</td><td>Protein</td><td>blastx</td></tr><tr><td>Protein</td><td>Nucleotide</td><td>tblastn</td></tr><tr><td>Protein</td><td>Protein</td><td>blastp</td></tr></table><p><b><font size="5" color="#275317">Online and local paths</font></b></p><p>The capability layer determines whether the chosen provider exposes a compatible online database and whether an official local FASTA exists. When both are available, the workflow prefers the online server first. If server submission or result retrieval is not dependable, it offers the selected-release local BLAST+ fallback. It never fabricates a database from a different release.</p><p><b><font size="5" color="#275317">Availability examples</font></b></p><p>Lemna capability detection uses release download assets and concrete server selectors. TAIR versioned BLAST uses only selected-release official protein/nucleotide FASTA; TAIR12 BLAST remains unavailable until its matching official bulk FASTA is wired. The available-program list preserves provider order and starts on the first available choice.</p><p><b><font size="5" color="#275317">Choose correctly</font></b></p><p>BLASTN compares nucleotide directly. BLASTX translates a nucleotide query against protein. TBLASTN translates a nucleotide database for a protein query. BLASTP compares protein directly. Translation programs are not interchangeable with converting input in Canvas.</p><p><b><font size="5" color="#275317">Execution target</font></b></p><p>Server means the selected provider's exposed database and polling path. Local means selected-release FASTA plus BLAST+. If both exist, lemna tries online first and falls back only after the server path is unavailable or unreliable. TAIR historical releases are local-only.</p><p align="center">
-																<font size="2">Last updated: October 9, 2026.</font></td>
+																<font size="2">Last updated: December 15, 2026.</font></td>
 											</tr>
 										</table>
 										</td>

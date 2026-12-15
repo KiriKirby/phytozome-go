@@ -17,7 +17,7 @@ directly from a search result or a bookmark.
 | Getting Started | `getting-started.html` | TUI introduction, home page, multiple tabs |
 | Keyword Search | `keyword-search.html` | workflow, results table, export, connectors |
 | BLAST | `blast.html` | workflow, modes, family merger, cross-database enhancer, results table, export, connectors |
-| Workflow Reference | `workflow-reference.html` | field/state/file glossary, main interface and data sources, input formats, result-table controls, BLAST analysis controls, exports/cache/recovery |
+| Workflow Reference | `workflow-reference.html` | field/state/file glossary, main interface and data sources, input formats, result-table controls, unified column reference, BLAST analysis controls, exports/cache/recovery |
 | Explore | `explore.html` | sessions, canvas, PHgo FASTA headers, phylogenetic trees, multiple sequence alignment |
 
 ## Writing contract
@@ -41,3 +41,8 @@ directly from a search result or a bookmark.
 Run `node docs/dc/generate-docs.js` from the repository root after changing the
 topic data. The generator writes only the HTML pages that it owns under
 `docs/dc/`; it does not modify `dc_sample.html`.
+
+The generator runs `go run ./cmd/doc-column-reference` to build the unified
+`column-reference.html` table directly from the program's canonical column
+registry. Add or change column help in `internal/prompt/column_registry.go`, not
+in generated HTML.

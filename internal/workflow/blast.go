@@ -175,12 +175,7 @@ const (
 )
 
 var (
-	familySemanticTokenPattern           = regexp.MustCompile(`[A-Za-z0-9']+`)
-	familyTargetTranscriptSuffixPatterns = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)_t\d+$`),
-		regexp.MustCompile(`(?i)[._-]t\d+$`),
-		regexp.MustCompile(`(?i)\.\d+$`),
-	}
+	familySemanticTokenPattern = regexp.MustCompile(`[A-Za-z0-9']+`)
 )
 
 type wideKeywordSearcher interface {
@@ -3655,9 +3650,6 @@ func (w *BlastWizard) collectFamilyBlastPlan(prepared []blastQueryItem, referenc
 	settings := defaults
 	for {
 		groups := detectFamilyBlastGroups(prepared, settings)
-		if len(groups) == 0 {
-			return nil, nil
-		}
 		settingsResult, err := w.prompt.FamilyBlastSettings(buildPromptFamilyBlastPreview(prepared, groups), settings, prompt.ErrBackToQueryInput)
 		if err != nil {
 			return nil, err
@@ -6683,7 +6675,28 @@ func cloneBlastQueryRuns(runs []blastQueryRun) []blastQueryRun {
 }
 
 func detectFamilyBlastGroups(items []blastQueryItem, settings model.FamilyBlastSettings) []familyBlastGroup {
-	if len(items) <= 1 || !settings.GroupByDetectedPrefix {
+	if len(items) <= 1 {
+		return nil
+	}
+	if settings.MergeAllQueries {
+		indexes := make([]int, len(items))
+		labels := make([]string, 0, len(items))
+		members := make([]familyBlastMember, 0, len(items))
+		for index, item := range items {
+			indexes[index] = index
+			labels = append(labels, familyBlastQueryLabel(item))
+			members = append(members, familyBlastMemberForItem(item))
+		}
+		return []familyBlastGroup{{
+			Name:          "All queries",
+			Indexes:       indexes,
+			Labels:        uniqueStrings(labels),
+			Members:       uniqueFamilyBlastMembers(members),
+			GroupSource:   "merge all queries",
+			DetectionRule: "all query records were explicitly merged into one family",
+		}}
+	}
+	if !settings.GroupByDetectedPrefix {
 		return nil
 	}
 	if settings.MinimumGroupSize < 2 {
@@ -7407,43 +7420,71 @@ func mergeFamilyBlastRowsByTarget(rows []model.BlastResultRow, settings model.Fa
 	if !settings.KeepBestHitPerTarget {
 		return append([]model.BlastResultRow(nil), rows...)
 	}
-	indexByTarget := make(map[string]int, len(rows))
+	rules, err := model.ParseFamilyBlastRanking(settings.RankingTieBreakerOrder)
+	if err != nil {
+		rules, _ = model.ParseFamilyBlastRanking(model.DefaultFamilyRankingOrder)
+	}
+	indexesByGene := make(map[string][]int, len(rows))
+	for index, row := range rows {
+		if key := familyBlastTargetKey(row); key != "" {
+			indexesByGene[key] = append(indexesByGene[key], index)
+		}
+	}
+	keep := make([]bool, len(rows))
+	for index := range keep {
+		keep[index] = true
+	}
+	for _, indexes := range indexesByGene {
+		if len(indexes) < 2 {
+			continue
+		}
+		for _, candidate := range indexes {
+			for _, other := range indexes {
+				if candidate == other {
+					continue
+				}
+				if model.CompareFamilyBlastRows(rows[other], rows[candidate], rules) < 0 {
+					keep[candidate] = false
+					break
+				}
+			}
+		}
+		keptInGroup := 0
+		for _, index := range indexes {
+			if keep[index] {
+				keptInGroup++
+			}
+		}
+		if keptInGroup == 0 {
+			// Pairwise fallback comparisons can be non-transitive when different
+			// rows are missing different optional columns. Keeping the complete
+			// ambiguous set is safer than deleting every representative.
+			for _, index := range indexes {
+				keep[index] = true
+			}
+		}
+	}
 	out := make([]model.BlastResultRow, 0, len(rows))
-	for _, row := range rows {
-		key := familyBlastTargetKey(row)
-		if key == "" {
+	for index, row := range rows {
+		if keep[index] {
 			out = append(out, row)
-			continue
 		}
-		if existing, ok := indexByTarget[key]; ok {
-			out[existing] = betterFamilyBlastRow(out[existing], row, settings)
-			continue
-		}
-		indexByTarget[key] = len(out)
-		out = append(out, row)
 	}
 	return out
 }
 
 func prioritizeFamilyBlastRows(rows []model.BlastResultRow, settings model.FamilyBlastSettings) []model.BlastResultRow {
-	type rankedFamilyBlastRow struct {
-		row       model.BlastResultRow
-		evidence  int
-		coverage  float64
-		targetKey string
-	}
+	type rankedFamilyBlastRow struct{ row model.BlastResultRow }
 	ranked := make([]rankedFamilyBlastRow, len(rows))
-	order := familyBlastRankingOrder(settings)
+	rules, err := model.ParseFamilyBlastRanking(settings.RankingTieBreakerOrder)
+	if err != nil {
+		rules, _ = model.ParseFamilyBlastRanking(model.DefaultFamilyRankingOrder)
+	}
 	for i := range rows {
-		ranked[i] = rankedFamilyBlastRow{
-			row:       rows[i],
-			evidence:  familyBlastReferenceScore(rows[i], settings),
-			coverage:  familyBlastCoverage(rows[i]),
-			targetKey: familyBlastTargetKey(rows[i]),
-		}
+		ranked[i] = rankedFamilyBlastRow{row: rows[i]}
 	}
 	sort.SliceStable(ranked, func(i, j int) bool {
-		return familyBlastRowLessWithComputed(ranked[i].row, ranked[j].row, order, ranked[i].evidence, ranked[j].evidence, ranked[i].coverage, ranked[j].coverage, ranked[i].targetKey, ranked[j].targetKey)
+		return model.CompareFamilyBlastRows(ranked[i].row, ranked[j].row, rules) < 0
 	})
 	out := make([]model.BlastResultRow, len(ranked))
 	for i := range ranked {
@@ -7453,177 +7494,23 @@ func prioritizeFamilyBlastRows(rows []model.BlastResultRow, settings model.Famil
 }
 
 func familyBlastTargetKey(row model.BlastResultRow) string {
-	for _, value := range []string{row.Protein, row.SubjectID, row.SequenceID, row.TranscriptID, row.GeneReportURL} {
-		value = strings.ToLower(strings.TrimSpace(value))
-		if value != "" {
-			value = strings.TrimSuffix(value, "/")
-			if slash := strings.LastIndex(value, "/"); slash >= 0 && slash < len(value)-1 {
-				value = value[slash+1:]
-			}
-			for _, pattern := range familyTargetTranscriptSuffixPatterns {
-				value = pattern.ReplaceAllString(value, "")
-			}
-			return value
-		}
+	// In the unified result model Protein is the target Gene ID field exposed
+	// to users as `geneid`. Subject/transcript/accession IDs are not a safe
+	// substitute: two isoforms can be distinct when the provider did not supply
+	// a target Gene ID.
+	value := strings.ToLower(strings.TrimSpace(row.Protein))
+	if value == "" {
+		return ""
 	}
-	return ""
-}
-
-func betterFamilyBlastRow(left model.BlastResultRow, right model.BlastResultRow, settings model.FamilyBlastSettings) model.BlastResultRow {
-	order := familyBlastRankingOrder(settings)
-	leftEvidence := familyBlastReferenceScore(left, settings)
-	rightEvidence := familyBlastReferenceScore(right, settings)
-	leftCoverage := familyBlastCoverage(left)
-	rightCoverage := familyBlastCoverage(right)
-	leftTargetKey := familyBlastTargetKey(left)
-	rightTargetKey := familyBlastTargetKey(right)
-	if familyBlastRowLessWithComputed(right, left, order, rightEvidence, leftEvidence, rightCoverage, leftCoverage, rightTargetKey, leftTargetKey) {
-		return right
-	}
-	return left
+	return value
 }
 
 func familyBlastRowLess(left model.BlastResultRow, right model.BlastResultRow, settings model.FamilyBlastSettings) bool {
-	return familyBlastRowLessWithComputed(
-		left,
-		right,
-		familyBlastRankingOrder(settings),
-		familyBlastReferenceScore(left, settings),
-		familyBlastReferenceScore(right, settings),
-		familyBlastCoverage(left),
-		familyBlastCoverage(right),
-		familyBlastTargetKey(left),
-		familyBlastTargetKey(right),
-	)
-}
-
-func familyBlastRowLessWithComputed(left model.BlastResultRow, right model.BlastResultRow, order []string, leftEvidence int, rightEvidence int, leftCoverage float64, rightCoverage float64, leftTargetKey string, rightTargetKey string) bool {
-	for _, field := range order {
-		switch field {
-		case "reference":
-			if leftEvidence != rightEvidence {
-				return leftEvidence > rightEvidence
-			}
-		case "evalue":
-			leftE := parseScientificFloatWorkflow(left.EValue, 1e300)
-			rightE := parseScientificFloatWorkflow(right.EValue, 1e300)
-			if leftE != rightE {
-				return leftE < rightE
-			}
-		case "identity":
-			if left.PercentIdentity != right.PercentIdentity {
-				return left.PercentIdentity > right.PercentIdentity
-			}
-		case "coverage":
-			if leftCoverage != rightCoverage {
-				return leftCoverage > rightCoverage
-			}
-		case "targetlength":
-			if left.TargetLength != right.TargetLength {
-				return left.TargetLength > right.TargetLength
-			}
-		case "bitscore":
-			if left.Bitscore != right.Bitscore {
-				return left.Bitscore > right.Bitscore
-			}
-		}
+	rules, err := model.ParseFamilyBlastRanking(settings.RankingTieBreakerOrder)
+	if err != nil {
+		rules, _ = model.ParseFamilyBlastRanking(model.DefaultFamilyRankingOrder)
 	}
-	return leftTargetKey < rightTargetKey
-}
-
-func familyBlastCoverage(row model.BlastResultRow) float64 {
-	if row.AlignQueryLengthPercent > 0 {
-		return row.AlignQueryLengthPercent
-	}
-	if row.AlignLength > 0 && row.QueryLength > 0 {
-		return float64(row.AlignLength) / float64(row.QueryLength) * 100
-	}
-	return 0
-}
-
-func familyBlastRankingOrder(settings model.FamilyBlastSettings) []string {
-	order := parseFamilyBlastRankingOrder(settings.RankingTieBreakerOrder)
-	if len(order) == 0 {
-		order = parseFamilyBlastRankingOrder("reference,evalue,identity,coverage,bitscore")
-	}
-	return order
-}
-
-func parseFamilyBlastRankingOrder(value string) []string {
-	known := map[string]bool{
-		"reference":    true,
-		"evalue":       true,
-		"identity":     true,
-		"coverage":     true,
-		"targetlength": true,
-		"bitscore":     true,
-	}
-	seen := make(map[string]bool, len(known))
-	out := make([]string, 0, len(known))
-	for _, part := range strings.Split(value, ",") {
-		part = strings.ToLower(strings.TrimSpace(part))
-		part = strings.ReplaceAll(part, "-", "")
-		part = strings.ReplaceAll(part, "_", "")
-		switch part {
-		case "ref", "referencescore", "externalevidence", "evidence":
-			part = "reference"
-		case "eval", "evaluecutoff":
-			part = "evalue"
-		case "querycoverage", "aligncoverage", "alignquerycoverage":
-			part = "coverage"
-		case "targetlen", "length", "targetlengthratio":
-			part = "targetlength"
-		case "bit", "bits":
-			part = "bitscore"
-		}
-		if !known[part] || seen[part] {
-			continue
-		}
-		seen[part] = true
-		out = append(out, part)
-	}
-	return out
-}
-
-func familyBlastReferenceScore(row model.BlastResultRow, settings model.FamilyBlastSettings) int {
-	score := 0
-	if settings.UseInterProReference {
-		if blastRowHasActiveInterProValues(row) {
-			score += 20
-		}
-		if coverage := parseScientificFloatWorkflow(row.InterProCoveragePercent, 0); coverage > 0 {
-			score += int(coverage / 10)
-		}
-	}
-	if settings.UseUniProtReference {
-		if strings.TrimSpace(row.UniProtAccession) != "" {
-			score += 20
-		}
-		if strings.EqualFold(strings.TrimSpace(row.UniProtReviewed), "reviewed") {
-			score += 30
-		}
-		if isTruthyWorkflow(row.UniProtFragment) {
-			score -= 30
-		}
-		if strings.TrimSpace(row.UniProtSequenceCaution) != "" {
-			score -= 10
-		}
-		if ratio := parseScientificFloatWorkflow(row.TargetUniProtCanonicalLengthPercent, 0); ratio > 0 {
-			distance := ratio - 100
-			if distance < 0 {
-				distance = -distance
-			}
-			switch {
-			case distance <= 10:
-				score += 25
-			case distance <= 30:
-				score += 10
-			case distance >= 60:
-				score -= 20
-			}
-		}
-	}
-	return score
+	return model.CompareFamilyBlastRows(left, right, rules) < 0
 }
 
 func isTruthyWorkflow(value string) bool {

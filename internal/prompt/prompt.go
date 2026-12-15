@@ -1494,32 +1494,19 @@ func (p *Prompter) ExternalReferenceSettings(backTarget error) (ExternalReferenc
 
 func (p *Prompter) FamilyBlastSettings(preview FamilyBlastPreview, references model.FamilyBlastSettings, backTarget error) (FamilyBlastSettingsResult, error) {
 	defaults := model.DefaultFamilyBlastSettings()
-	defaults.UseUniProtReference = references.UseUniProtReference
-	defaults.UseInterProReference = references.UseInterProReference
-	tuiSettings := tui.FamilyBlastSettings{
-		Enabled:                    defaults.Enabled,
-		GroupByDetectedPrefix:      defaults.GroupByDetectedPrefix,
-		MergeRowsByTarget:          defaults.MergeRowsByTarget,
-		KeepBestHitPerTarget:       defaults.KeepBestHitPerTarget,
-		PrependOnlyFirstQuery:      defaults.PrependOnlyFirstQuery,
-		CustomizeGroups:            defaults.CustomizeGroups,
-		MinimumGroupSize:           strconv.Itoa(defaults.MinimumGroupSize),
-		StripLeadingSpeciesPrefix:  defaults.StripLeadingSpeciesPrefix,
-		StripTrailingQueryIndex:    defaults.StripTrailingQueryIndex,
-		StripAfterNumberSuffix:     defaults.StripAfterNumberSuffix,
-		NormalizeInnerPunctuation:  defaults.NormalizeInnerPunctuation,
-		StripTerminalSubtypeSuffix: defaults.StripTerminalSubtypeSuffix,
-		KeepDistinctQuerySubgroups: defaults.KeepDistinctQuerySubgroups,
-		UseUniProtReference:        defaults.UseUniProtReference,
-		UseInterProReference:       defaults.UseInterProReference,
-		RankingTieBreakerOrder:     defaults.RankingTieBreakerOrder,
+	if references.MinimumGroupSize < 2 {
+		references.MinimumGroupSize = defaults.MinimumGroupSize
 	}
+	if strings.TrimSpace(references.RankingTieBreakerOrder) == "" {
+		references.RankingTieBreakerOrder = defaults.RankingTieBreakerOrder
+	}
+	tuiSettings := tuiFamilyBlastSettingsFromModel(references)
 	for {
 		result, err := tui.RunFamilyBlastModal(tui.FamilyBlastPage{
 			Path:                    p.blastTUIPath("BLAST input", "Family BLAST"),
 			Title:                   p.t("Family BLAST"),
 			Message:                 p.t("Some query names look like members of the same gene family. Keep each BLAST search separate, then review and export related members together."),
-			Reference:               familyBlastReferenceMessage(defaults.UseUniProtReference, defaults.UseInterProReference),
+			Reference:               familyBlastReferenceMessage(references.UseUniProtReference, references.UseInterProReference),
 			Groups:                  tuiFamilyBlastGroups(preview.Groups),
 			PreviewUngrouped:        append([]string(nil), preview.Ungrouped...),
 			PreviewUngroupedMembers: tuiFamilyBlastMembers(preview.UngroupedMembers),
@@ -1532,53 +1519,13 @@ func (p *Prompter) FamilyBlastSettings(preview FamilyBlastPreview, references mo
 			return FamilyBlastSettingsResult{}, err
 		}
 		if result.Nav == tui.NavRefresh {
-			settings := result.Settings
-			out := model.FamilyBlastSettings{
-				Enabled:                    settings.Enabled,
-				GroupByDetectedPrefix:      settings.GroupByDetectedPrefix,
-				MergeRowsByTarget:          settings.MergeRowsByTarget,
-				KeepBestHitPerTarget:       settings.KeepBestHitPerTarget,
-				PrependOnlyFirstQuery:      settings.PrependOnlyFirstQuery,
-				CustomizeGroups:            settings.CustomizeGroups,
-				MinimumGroupSize:           parseIntDefault(settings.MinimumGroupSize, defaults.MinimumGroupSize),
-				StripLeadingSpeciesPrefix:  settings.StripLeadingSpeciesPrefix,
-				StripTrailingQueryIndex:    settings.StripTrailingQueryIndex,
-				StripAfterNumberSuffix:     settings.StripAfterNumberSuffix,
-				NormalizeInnerPunctuation:  settings.NormalizeInnerPunctuation,
-				StripTerminalSubtypeSuffix: settings.StripTerminalSubtypeSuffix,
-				KeepDistinctQuerySubgroups: settings.KeepDistinctQuerySubgroups,
-				UseUniProtReference:        defaults.UseUniProtReference,
-				UseInterProReference:       defaults.UseInterProReference,
-				RankingTieBreakerOrder:     settings.RankingTieBreakerOrder,
-			}
-			if out.MinimumGroupSize < 2 {
-				out.MinimumGroupSize = 2
-			}
+			out := modelFamilyBlastSettingsFromTUI(result.Settings, references)
 			return FamilyBlastSettingsResult{Settings: out, Refresh: true}, nil
 		}
 		if result.Nav == tui.NavCustomizeGroups {
 			settings := result.Settings
-			out := model.FamilyBlastSettings{
-				Enabled:                    settings.Enabled,
-				GroupByDetectedPrefix:      settings.GroupByDetectedPrefix,
-				MergeRowsByTarget:          settings.MergeRowsByTarget,
-				KeepBestHitPerTarget:       settings.KeepBestHitPerTarget,
-				PrependOnlyFirstQuery:      settings.PrependOnlyFirstQuery,
-				CustomizeGroups:            true,
-				MinimumGroupSize:           parseIntDefault(settings.MinimumGroupSize, defaults.MinimumGroupSize),
-				StripLeadingSpeciesPrefix:  settings.StripLeadingSpeciesPrefix,
-				StripTrailingQueryIndex:    settings.StripTrailingQueryIndex,
-				StripAfterNumberSuffix:     settings.StripAfterNumberSuffix,
-				NormalizeInnerPunctuation:  settings.NormalizeInnerPunctuation,
-				StripTerminalSubtypeSuffix: settings.StripTerminalSubtypeSuffix,
-				KeepDistinctQuerySubgroups: settings.KeepDistinctQuerySubgroups,
-				UseUniProtReference:        defaults.UseUniProtReference,
-				UseInterProReference:       defaults.UseInterProReference,
-				RankingTieBreakerOrder:     settings.RankingTieBreakerOrder,
-			}
-			if out.MinimumGroupSize < 2 {
-				out.MinimumGroupSize = 2
-			}
+			out := modelFamilyBlastSettingsFromTUI(settings, references)
+			out.CustomizeGroups = true
 			customResult, err := tui.RunFamilyBlastCustomizeModal(tui.FamilyBlastCustomizePage{
 				Path:             p.blastTUIPath("BLAST input", "Family BLAST", "Customize groups"),
 				Title:            p.t("Customize Family BLAST groups"),
@@ -1608,33 +1555,42 @@ func (p *Prompter) FamilyBlastSettings(preview FamilyBlastPreview, references mo
 		if navErr := tuiNavError(result.Nav, backTarget); navErr != nil {
 			return FamilyBlastSettingsResult{}, navErr
 		}
-		settings := result.Settings
-		out := model.FamilyBlastSettings{
-			Enabled:                    settings.Enabled,
-			GroupByDetectedPrefix:      settings.GroupByDetectedPrefix,
-			MergeRowsByTarget:          settings.MergeRowsByTarget,
-			KeepBestHitPerTarget:       settings.KeepBestHitPerTarget,
-			PrependOnlyFirstQuery:      settings.PrependOnlyFirstQuery,
-			CustomizeGroups:            settings.CustomizeGroups,
-			MinimumGroupSize:           parseIntDefault(settings.MinimumGroupSize, defaults.MinimumGroupSize),
-			StripLeadingSpeciesPrefix:  settings.StripLeadingSpeciesPrefix,
-			StripTrailingQueryIndex:    settings.StripTrailingQueryIndex,
-			StripAfterNumberSuffix:     settings.StripAfterNumberSuffix,
-			NormalizeInnerPunctuation:  settings.NormalizeInnerPunctuation,
-			StripTerminalSubtypeSuffix: settings.StripTerminalSubtypeSuffix,
-			KeepDistinctQuerySubgroups: settings.KeepDistinctQuerySubgroups,
-			UseUniProtReference:        defaults.UseUniProtReference,
-			UseInterProReference:       defaults.UseInterProReference,
-			RankingTieBreakerOrder:     settings.RankingTieBreakerOrder,
-		}
-		if out.MinimumGroupSize < 2 {
-			out.MinimumGroupSize = 2
-		}
+		out := modelFamilyBlastSettingsFromTUI(result.Settings, references)
 		return FamilyBlastSettingsResult{
 			Settings:     out,
 			CustomGroups: promptFamilyBlastGroupsFromTUI(result.CustomGroups),
 		}, nil
 	}
+}
+
+func tuiFamilyBlastSettingsFromModel(settings model.FamilyBlastSettings) tui.FamilyBlastSettings {
+	return tui.FamilyBlastSettings{
+		Enabled: settings.Enabled, GroupByDetectedPrefix: settings.GroupByDetectedPrefix, MergeAllQueries: settings.MergeAllQueries,
+		MergeRowsByTarget: settings.MergeRowsByTarget, KeepBestHitPerTarget: settings.KeepBestHitPerTarget,
+		PrependOnlyFirstQuery: settings.PrependOnlyFirstQuery, CustomizeGroups: settings.CustomizeGroups,
+		MinimumGroupSize: strconv.Itoa(settings.MinimumGroupSize), StripLeadingSpeciesPrefix: settings.StripLeadingSpeciesPrefix,
+		StripTrailingQueryIndex: settings.StripTrailingQueryIndex, StripAfterNumberSuffix: settings.StripAfterNumberSuffix,
+		NormalizeInnerPunctuation: settings.NormalizeInnerPunctuation, StripTerminalSubtypeSuffix: settings.StripTerminalSubtypeSuffix,
+		KeepDistinctQuerySubgroups: settings.KeepDistinctQuerySubgroups, UseUniProtReference: settings.UseUniProtReference,
+		UseInterProReference: settings.UseInterProReference, RankingTieBreakerOrder: settings.RankingTieBreakerOrder,
+	}
+}
+
+func modelFamilyBlastSettingsFromTUI(settings tui.FamilyBlastSettings, references model.FamilyBlastSettings) model.FamilyBlastSettings {
+	out := model.FamilyBlastSettings{
+		Enabled: settings.Enabled, GroupByDetectedPrefix: settings.GroupByDetectedPrefix, MergeAllQueries: settings.MergeAllQueries,
+		MergeRowsByTarget: settings.MergeRowsByTarget, KeepBestHitPerTarget: settings.KeepBestHitPerTarget,
+		PrependOnlyFirstQuery: settings.PrependOnlyFirstQuery, CustomizeGroups: settings.CustomizeGroups,
+		MinimumGroupSize: parseIntDefault(settings.MinimumGroupSize, 2), StripLeadingSpeciesPrefix: settings.StripLeadingSpeciesPrefix,
+		StripTrailingQueryIndex: settings.StripTrailingQueryIndex, StripAfterNumberSuffix: settings.StripAfterNumberSuffix,
+		NormalizeInnerPunctuation: settings.NormalizeInnerPunctuation, StripTerminalSubtypeSuffix: settings.StripTerminalSubtypeSuffix,
+		KeepDistinctQuerySubgroups: settings.KeepDistinctQuerySubgroups, UseUniProtReference: references.UseUniProtReference,
+		UseInterProReference: references.UseInterProReference, RankingTieBreakerOrder: strings.TrimSpace(settings.RankingTieBreakerOrder),
+	}
+	if out.MinimumGroupSize < 2 {
+		out.MinimumGroupSize = 2
+	}
+	return out
 }
 
 func familyBlastReferenceMessage(useUniProt bool, useInterPro bool) string {

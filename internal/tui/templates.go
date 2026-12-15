@@ -747,6 +747,7 @@ type checkboxModule struct {
 	label   string
 	checked func() bool
 	toggle  func()
+	enabled func() bool
 }
 
 type actionButtonModule struct {
@@ -1790,6 +1791,7 @@ func newCheckboxModule(label string, checked func() bool, toggle func()) *checkb
 		label:   strings.TrimSpace(label),
 		checked: checked,
 		toggle:  toggle,
+		enabled: func() bool { return true },
 	}
 }
 
@@ -2071,10 +2073,17 @@ func (t *rowSelectionTable) scrollColumns(delta int) {
 }
 
 func (c *checkboxModule) toggleChecked() {
-	if c == nil || c.toggle == nil {
+	if c == nil || c.toggle == nil || (c.enabled != nil && !c.enabled()) {
 		return
 	}
 	c.toggle()
+}
+
+func (c *checkboxModule) SetEnabled(enabled func() bool) *checkboxModule {
+	if c != nil {
+		c.enabled = enabled
+	}
+	return c
 }
 
 func (c *checkboxModule) Draw(screen tcell.Screen) {
@@ -2094,7 +2103,11 @@ func (c *checkboxModule) Draw(screen tcell.Screen) {
 		markerStyle = tcell.StyleDefault.Foreground(colorSelectionOn).Background(tview.Styles.PrimitiveBackgroundColor)
 	}
 	textStyle := tcell.StyleDefault.Foreground(tview.Styles.PrimaryTextColor).Background(tview.Styles.PrimitiveBackgroundColor)
-	if c.HasFocus() {
+	if c.enabled != nil && !c.enabled() {
+		markerStyle = tcell.StyleDefault.Foreground(colorMuted).Background(tview.Styles.PrimitiveBackgroundColor)
+		textStyle = tcell.StyleDefault.Foreground(colorMuted).Background(tview.Styles.PrimitiveBackgroundColor)
+	}
+	if c.HasFocus() && (c.enabled == nil || c.enabled()) {
 		textStyle = tcell.StyleDefault.Foreground(colorAction).Background(tview.Styles.PrimitiveBackgroundColor).Bold(true)
 	}
 	lineY := y
@@ -2485,6 +2498,7 @@ type FamilyBlastResult struct {
 type FamilyBlastSettings struct {
 	Enabled                    bool
 	GroupByDetectedPrefix      bool
+	MergeAllQueries            bool
 	MergeRowsByTarget          bool
 	KeepBestHitPerTarget       bool
 	PrependOnlyFirstQuery      bool
@@ -3718,27 +3732,6 @@ func RunRowSelectionPage(page RowSelectionPage) (RowSelectionResult, error) {
 		setPageRoot(app, overlayRootOn(pageRoot, modalBody, width, height))
 		app.SetFocus(modalBody)
 	}
-	showHelpModal := func(pages []localizedHelpPage, width int, height int) {
-		closeModal = func() {
-			modalOpen = false
-			helpModal = nil
-			detailModal.Close()
-			detailModal = nil
-			aliasModalCapture = nil
-			exportScopeCapture = nil
-			if pageRoot != nil {
-				setPageRoot(app, pageRoot)
-			}
-			app.SetFocus(table)
-		}
-		helpModal = newLocalizedHelpModal(app, pages, closeModal)
-		modalOpen = true
-		if pageRoot == nil {
-			pageRoot = pageFrame(pageBreadcrumb(page.Breadcrumb, page.Path), body)
-		}
-		setPageRoot(app, overlayRootOn(pageRoot, helpModal.Body(), width, height))
-		app.SetFocus(helpModal.TextView())
-	}
 	updateModeText := func() {
 		// Mode is reflected in the single bottom hint row. Keeping a separate
 		// status line would duplicate shortcut help and consume another row.
@@ -3905,7 +3898,7 @@ func RunRowSelectionPage(page RowSelectionPage) (RowSelectionResult, error) {
 			showViewUnavailable("No column header is selected.")
 			return
 		}
-		showHelpModal(columnHelpPages(column), 92, 24)
+		_ = openColumnReference(column.ID)
 	}
 	var runActionForRow func(string, int)
 	extraActions := append([]Action(nil), page.ExtraActions...)
@@ -5617,27 +5610,6 @@ func RunBlastRunSelectionPage(page BlastRunSelectionPage) (BlastRunSelectionResu
 		setPageRoot(app, overlayRootOn(pageRoot, modalBody, width, height))
 		app.SetFocus(modalBody)
 	}
-	showHelpModal := func(pages []localizedHelpPage, width int, height int) {
-		closeModal = func() {
-			modalOpen = false
-			helpModal = nil
-			detailModal.Close()
-			detailModal = nil
-			aliasModalCapture = nil
-			if pageRoot != nil {
-				setPageRoot(app, pageRoot)
-			}
-			if controlMode == 2 {
-				app.SetFocus(list)
-			} else {
-				app.SetFocus(table)
-			}
-		}
-		helpModal = newLocalizedHelpModal(app, pages, closeModal)
-		modalOpen = true
-		setPageRoot(app, overlayRootOn(pageRoot, helpModal.Body(), width, height))
-		app.SetFocus(helpModal.TextView())
-	}
 	currentHeaderColumn := func() (TableColumn, bool) {
 		if controlMode != 1 {
 			return TableColumn{}, false
@@ -5662,7 +5634,7 @@ func RunBlastRunSelectionPage(page BlastRunSelectionPage) (BlastRunSelectionResu
 			showInfoModal(page.Title, "No column header is selected.", 58, 10)
 			return
 		}
-		showHelpModal(columnHelpPages(column), 92, 24)
+		_ = openColumnReference(column.ID)
 	}
 	showDetailModal := func(title string, runIndex int, originalRow int, pages []DetailPage) {
 		closeModal = func() {
@@ -8125,7 +8097,6 @@ func RunExternalReferenceModal(page ExternalReferencePage) (ExternalReferenceRes
 	useMotifChecker := page.MotifCheckerInitial
 	motifPatterns := page.MotifPatternsInitial
 	settings := normalizeTUIInterProSettings(page.InterProSettings)
-	helpVisible := false
 	var mainRoot tview.Primitive
 	autoLabelBox := newCheckboxModule(firstNonEmptyText(page.AutoLabelLabel, "Auto identify BLAST hit symbol names"), func() bool {
 		return autoLabelHits
@@ -8362,29 +8333,12 @@ func RunExternalReferenceModal(page ExternalReferencePage) (ExternalReferenceRes
 		}
 		return false
 	}
-	var closeHelp func()
-	var helpModal *localizedHelpModal
 	showHelp := func() {
-		helpVisible = true
-		pages := motifCheckerHelpPages()
+		topic := helpTopicMotifChecker
 		if topIndex == 2 {
-			pages = interProParameterHelpPages()
+			topic = helpTopicExternalReferences
 		}
-		{
-			helpModal = newLocalizedHelpModal(app, pages, func() {
-				if closeHelp != nil {
-					closeHelp()
-				}
-			})
-		}
-		helpModal.SetLanguage(app, int(helpLanguageIndex.Load()))
-		setPageRoot(app, infoModalRoot(modalFramePage(page.Breadcrumb, page.Path, helpModal.Title()), helpModal.Body(), 118, 40))
-		app.SetFocus(helpModal.TextView())
-	}
-	closeHelp = func() {
-		helpVisible = false
-		setPageRoot(app, mainRoot)
-		setTopFocus(topIndex)
+		_ = openOnlineHelp(topic)
 	}
 
 	modalBody := newButtonFlex()
@@ -8417,10 +8371,6 @@ func RunExternalReferenceModal(page ExternalReferencePage) (ExternalReferenceRes
 	setPageRoot(app, mainRoot)
 	setTopFocus(0)
 	installInputCapture(app, func(event *tcell.EventKey) *tcell.EventKey {
-		if helpVisible {
-			_ = helpModal.HandleKey(app, event, closeHelp)
-			return nil
-		}
 		syncFocusFromApp()
 		if shortcutMatchesEvent(ShortcutHelp, event) {
 			showHelp()
@@ -8505,24 +8455,39 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 	app := newApp()
 	var result FamilyBlastResult
 	settings := normalizeTUIFamilyBlastSettings(page.Settings)
-	helpVisible := false
+	validationVisible := false
+	previewDirty := false
 	var mainRoot tview.Primitive
+	markSettingsChanged := func() {}
 
-	enableBox := newCheckboxModule("Group related queries as one family result", func() bool { return settings.Enabled }, func() { settings.Enabled = !settings.Enabled })
-	detectBox := newCheckboxModule("Detect families from query names automatically", func() bool { return settings.GroupByDetectedPrefix }, func() { settings.GroupByDetectedPrefix = !settings.GroupByDetectedPrefix })
-	mergeBox := newCheckboxModule("Merge duplicate target rows", func() bool { return settings.MergeRowsByTarget }, func() { settings.MergeRowsByTarget = !settings.MergeRowsByTarget })
-	bestBox := newCheckboxModule("When merging is on, keep the strongest row", func() bool { return settings.KeepBestHitPerTarget }, func() { settings.KeepBestHitPerTarget = !settings.KeepBestHitPerTarget })
-	stripSpeciesBox := newCheckboxModule("Remove leading species-style prefix", func() bool { return settings.StripLeadingSpeciesPrefix }, func() { settings.StripLeadingSpeciesPrefix = !settings.StripLeadingSpeciesPrefix })
-	stripIndexBox := newCheckboxModule("Remove trailing member number", func() bool { return settings.StripTrailingQueryIndex }, func() { settings.StripTrailingQueryIndex = !settings.StripTrailingQueryIndex })
-	stripAfterNumberBox := newCheckboxModule("Ignore suffix after a member number", func() bool { return settings.StripAfterNumberSuffix }, func() { settings.StripAfterNumberSuffix = !settings.StripAfterNumberSuffix })
-	normalizePunctuationBox := newCheckboxModule("Treat punctuation as the same separator", func() bool { return settings.NormalizeInnerPunctuation }, func() { settings.NormalizeInnerPunctuation = !settings.NormalizeInnerPunctuation })
-	stripSubtypeBox := newCheckboxModule("Remove terminal subtype suffix", func() bool { return settings.StripTerminalSubtypeSuffix }, func() { settings.StripTerminalSubtypeSuffix = !settings.StripTerminalSubtypeSuffix })
-	keepSubgroupsBox := newCheckboxModule("Keep detected subgroups as separate families", func() bool { return settings.KeepDistinctQuerySubgroups }, func() { settings.KeepDistinctQuerySubgroups = !settings.KeepDistinctQuerySubgroups })
-	for _, box := range []*checkboxModule{enableBox, detectBox, mergeBox, bestBox, stripSpeciesBox, stripIndexBox, stripAfterNumberBox, normalizePunctuationBox, stripSubtypeBox, keepSubgroupsBox} {
+	enableBox := newCheckboxModule("Group related queries as one family result", func() bool { return settings.Enabled }, func() { settings.Enabled = !settings.Enabled; markSettingsChanged() })
+	detectBox := newCheckboxModule("Detect families from query names automatically", func() bool { return settings.GroupByDetectedPrefix }, func() { settings.GroupByDetectedPrefix = !settings.GroupByDetectedPrefix; markSettingsChanged() })
+	mergeAllBox := newCheckboxModule("Merge all queries into one family", func() bool { return settings.MergeAllQueries }, func() { settings.MergeAllQueries = !settings.MergeAllQueries; markSettingsChanged() })
+	mergeBox := newCheckboxModule("Merge rows with the same target Gene ID", func() bool { return settings.MergeRowsByTarget }, func() { settings.MergeRowsByTarget = !settings.MergeRowsByTarget; markSettingsChanged() })
+	bestBox := newCheckboxModule("When merging is on, keep only strictly stronger rows", func() bool { return settings.KeepBestHitPerTarget }, func() { settings.KeepBestHitPerTarget = !settings.KeepBestHitPerTarget; markSettingsChanged() })
+	stripSpeciesBox := newCheckboxModule("Remove leading species-style prefix", func() bool { return settings.StripLeadingSpeciesPrefix }, func() {
+		settings.StripLeadingSpeciesPrefix = !settings.StripLeadingSpeciesPrefix
+		markSettingsChanged()
+	})
+	stripIndexBox := newCheckboxModule("Remove trailing member number", func() bool { return settings.StripTrailingQueryIndex }, func() { settings.StripTrailingQueryIndex = !settings.StripTrailingQueryIndex; markSettingsChanged() })
+	stripAfterNumberBox := newCheckboxModule("Ignore suffix after a member number", func() bool { return settings.StripAfterNumberSuffix }, func() { settings.StripAfterNumberSuffix = !settings.StripAfterNumberSuffix; markSettingsChanged() })
+	normalizePunctuationBox := newCheckboxModule("Treat punctuation as the same separator", func() bool { return settings.NormalizeInnerPunctuation }, func() {
+		settings.NormalizeInnerPunctuation = !settings.NormalizeInnerPunctuation
+		markSettingsChanged()
+	})
+	stripSubtypeBox := newCheckboxModule("Remove terminal subtype suffix", func() bool { return settings.StripTerminalSubtypeSuffix }, func() {
+		settings.StripTerminalSubtypeSuffix = !settings.StripTerminalSubtypeSuffix
+		markSettingsChanged()
+	})
+	keepSubgroupsBox := newCheckboxModule("Keep detected subgroups as separate families", func() bool { return settings.KeepDistinctQuerySubgroups }, func() {
+		settings.KeepDistinctQuerySubgroups = !settings.KeepDistinctQuerySubgroups
+		markSettingsChanged()
+	})
+	for _, box := range []*checkboxModule{enableBox, detectBox, mergeAllBox, mergeBox, bestBox, stripSpeciesBox, stripIndexBox, stripAfterNumberBox, normalizePunctuationBox, stripSubtypeBox, keepSubgroupsBox} {
 		box.SetBorder(false)
 	}
 	minGroupInput := tview.NewInputField().SetLabel("minimum queries in a family ").SetText(settings.MinimumGroupSize).SetFieldWidth(8)
-	rankingOrderInput := tview.NewInputField().SetLabel("best-hit ranking order ").SetText(settings.RankingTieBreakerOrder).SetFieldWidth(36)
+	rankingOrderInput := tview.NewInputField().SetText(settings.RankingTieBreakerOrder).SetFieldWidth(48)
 	minGroupInput.SetFieldTextColor(tview.Styles.PrimaryTextColor)
 	minGroupInput.SetLabelColor(tview.Styles.PrimaryTextColor)
 	minGroupInput.SetFieldBackgroundColor(colorPanel)
@@ -8536,24 +8501,28 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 			lines = append(lines, note, "")
 		}
 		if len(page.Groups) == 0 {
-			return append(lines, "No likely family groups were detected.")
-		}
-		totalQueries := 0
-		for _, group := range page.Groups {
-			totalQueries += group.Queries
-		}
-		lines = append(lines, fmt.Sprintf("%d family group(s), %d grouped query record(s).", len(page.Groups), totalQueries), "")
-		for _, group := range page.Groups {
-			members := compactFamilyBlastMembers(group.Members, group.Labels)
-			lines = append(lines, fmt.Sprintf("%s (%d)", group.Name, group.Queries))
-			if len(members) == 0 {
-				lines = append(lines, "  (no members listed)")
-				continue
+			lines = append(lines, "No likely family groups were detected.")
+		} else {
+			totalQueries := 0
+			for _, group := range page.Groups {
+				totalQueries += group.Queries
 			}
-			for _, member := range members {
-				lines = append(lines, "  - "+familyBlastPreviewMemberText(member))
+			lines = append(lines, fmt.Sprintf("%d family group(s), %d grouped query record(s).", len(page.Groups), totalQueries), "")
+			for _, group := range page.Groups {
+				members := compactFamilyBlastMembers(group.Members, group.Labels)
+				lines = append(lines, fmt.Sprintf("%s (%d)", group.Name, group.Queries))
+				if len(members) == 0 {
+					lines = append(lines, "  (no members listed)")
+					continue
+				}
+				for _, member := range members {
+					lines = append(lines, "  - "+familyBlastPreviewMemberText(member))
+				}
+				lines = append(lines, "")
 			}
-			lines = append(lines, "")
+		}
+		if previewDirty {
+			lines = append(lines, "", "[yellow::b]Preview needs Refresh. Customize groups must be configured again.[-::-]")
 		}
 		return lines
 	}
@@ -8565,21 +8534,55 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 	settingsModule.SetTitleAlign(tview.AlignCenter)
 	settingsModule.AddItem(textBlock("Each query still runs its own BLAST job. Family BLAST can group related query members together, and optionally merge duplicate target rows inside each family."), 3, 0, false)
 	settingsModule.AddItem(sectionHeader("Grouping"), 1, 0, false)
-	for _, primitive := range []tview.Primitive{enableBox, detectBox, minGroupInput} {
+	for _, primitive := range []tview.Primitive{enableBox, detectBox, mergeAllBox, minGroupInput} {
 		settingsModule.AddItem(primitive, 1, 0, primitive == minGroupInput)
 	}
-	settingsModule.AddItem(sectionHeader("Name cleanup before grouping"), 1, 0, false)
+	settingsModule.AddItem(sectionHeader("Automatic family-name detection cleanup"), 1, 0, false)
 	for _, primitive := range []tview.Primitive{stripSpeciesBox, normalizePunctuationBox, stripIndexBox, stripAfterNumberBox, stripSubtypeBox, keepSubgroupsBox} {
 		settingsModule.AddItem(primitive, 1, 0, false)
 	}
 	settingsModule.AddItem(sectionHeader("Merging"), 1, 0, false)
-	for _, primitive := range []tview.Primitive{mergeBox, bestBox, rankingOrderInput} {
+	for _, primitive := range []tview.Primitive{mergeBox, bestBox} {
+		settingsModule.AddItem(primitive, 1, 0, false)
+	}
+	settingsModule.AddItem(textBlock("Ranking fallback order (comma or Chinese comma separated)"), 1, 0, false)
+	for _, primitive := range []tview.Primitive{rankingOrderInput} {
 		settingsModule.AddItem(primitive, 1, 0, primitive == rankingOrderInput)
 	}
 	setFocusBorder(settingsModule.Box, true)
 	attachFocusBorder(settingsModule.Box)
 
-	controls := []tview.Primitive{enableBox, detectBox, minGroupInput, stripSpeciesBox, normalizePunctuationBox, stripIndexBox, stripAfterNumberBox, stripSubtypeBox, keepSubgroupsBox, mergeBox, bestBox, rankingOrderInput}
+	controls := []tview.Primitive{enableBox, detectBox, mergeAllBox, minGroupInput, stripSpeciesBox, normalizePunctuationBox, stripIndexBox, stripAfterNumberBox, stripSubtypeBox, keepSubgroupsBox, mergeBox, bestBox, rankingOrderInput}
+	detectBox.SetEnabled(func() bool { return settings.Enabled && !settings.MergeAllQueries })
+	mergeAllBox.SetEnabled(func() bool { return settings.Enabled })
+	cleanupEnabled := func() bool { return settings.Enabled && settings.GroupByDetectedPrefix && !settings.MergeAllQueries }
+	for _, box := range []*checkboxModule{stripSpeciesBox, normalizePunctuationBox, stripIndexBox, stripAfterNumberBox, stripSubtypeBox, keepSubgroupsBox} {
+		box.SetEnabled(cleanupEnabled)
+	}
+	mergeBox.SetEnabled(func() bool { return settings.Enabled })
+	bestBox.SetEnabled(func() bool { return settings.Enabled && settings.MergeRowsByTarget })
+	var actionButtons *buttonRowPrimitive
+	updateDependencies := func() {
+		minGroupInput.SetDisabled(!cleanupEnabled())
+		rankingOrderInput.SetDisabled(!settings.Enabled || !settings.MergeRowsByTarget || !settings.KeepBestHitPerTarget)
+		if actionButtons != nil {
+			for index := range actionButtons.buttons {
+				if actionButtons.buttons[index].Label == "Customize groups" {
+					actionButtons.buttons[index].Visible = settings.Enabled && !settings.MergeAllQueries
+				}
+			}
+		}
+	}
+	markSettingsChanged = func() {
+		previewDirty = true
+		settings.CustomizeGroups = false
+		detectedModule.SetText(strings.Join(buildPreviewLines(), "\n"))
+		updateDependencies()
+		app.Draw()
+	}
+	minGroupInput.SetChangedFunc(func(string) { markSettingsChanged() })
+	rankingOrderInput.SetChangedFunc(func(string) { markSettingsChanged() })
+	updateDependencies()
 	focusIndex := 0
 	setFocusAt := func(index int) {
 		if index < 0 {
@@ -8602,11 +8605,11 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 		app.SetFocus(controls[focusIndex])
 	}
 	focusedInput := func() *tview.InputField {
-		input, _ := controls[focusIndex].(*tview.InputField)
+		input, _ := app.GetFocus().(*tview.InputField)
 		return input
 	}
 	toggleFocused := func() bool {
-		if box, ok := controls[focusIndex].(*checkboxModule); ok {
+		if box, ok := app.GetFocus().(*checkboxModule); ok {
 			box.toggleChecked()
 			return true
 		}
@@ -8616,10 +8619,21 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 		result.Nav = nav
 		app.Stop()
 	}
+	showValidationError := func(string) {}
+	validateRanking := func() bool {
+		if _, err := model.ParseFamilyBlastRanking(rankingOrderInput.GetText()); err != nil {
+			showValidationError("The ranking fallback order is invalid:\n\n" + err.Error() + "\n\nOpen Help (F1) for the column-code and status-order tables.")
+			return false
+		}
+		return true
+	}
+	pasteStatus := newPasteStatus(func() { app.SetFocus(rankingOrderInput) })
+	pasteRanking := func() { runInputFieldPaste(app, rankingOrderInput, pasteStatus) }
 	captureSettingsWithCustomize := func(customizeGroups bool) FamilyBlastSettings {
 		return FamilyBlastSettings{
 			Enabled:                    settings.Enabled,
 			GroupByDetectedPrefix:      settings.GroupByDetectedPrefix,
+			MergeAllQueries:            settings.MergeAllQueries,
 			MergeRowsByTarget:          settings.MergeRowsByTarget,
 			KeepBestHitPerTarget:       settings.KeepBestHitPerTarget,
 			PrependOnlyFirstQuery:      settings.PrependOnlyFirstQuery,
@@ -8635,6 +8649,9 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 		}
 	}
 	confirm := func() {
+		if !validateRanking() {
+			return
+		}
 		result.Settings = captureSettingsWithCustomize(false)
 		app.Stop()
 	}
@@ -8642,30 +8659,16 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 		return captureSettingsWithCustomize(false)
 	}
 	customizeGroups := func() {
+		if settings.MergeAllQueries || !settings.Enabled || !validateRanking() {
+			return
+		}
 		result.Settings = captureSettingsWithCustomize(true)
 		result.Nav = NavCustomizeGroups
 		app.Stop()
 	}
 
-	var closeHelp func()
-	var helpModal *localizedHelpModal
 	showHelp := func() {
-		helpVisible = true
-		if helpModal == nil {
-			helpModal = newLocalizedHelpModal(app, familyBlastHelpPages(), func() {
-				if closeHelp != nil {
-					closeHelp()
-				}
-			})
-		}
-		helpModal.SetLanguage(app, int(helpLanguageIndex.Load()))
-		setPageRoot(app, infoModalRoot(modalFramePage(page.Breadcrumb, page.Path, helpModal.Title()), helpModal.Body(), 118, 40))
-		app.SetFocus(helpModal.TextView())
-	}
-	closeHelp = func() {
-		helpVisible = false
-		setPageRoot(app, mainRoot)
-		setFocusAt(focusIndex)
+		_ = openOnlineHelp(helpTopicFamilyBlast)
 	}
 
 	body := newButtonFlex()
@@ -8686,7 +8689,7 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 		AddItem(detectedModule, 44, 0, false).
 		AddItem(settingsModule, 0, 1, true)
 	body.AddItem(contentRow, 0, 1, true)
-	actionButtons := closeOnlyModalButtons([]buttonSpec{
+	actionButtons = closeOnlyModalButtons([]buttonSpec{
 		buttonSpec{Label: ButtonHelp, Shortcut: ShortcutHelp, Action: showHelp, Visible: true},
 		buttonSpec{Label: "Refresh", Shortcut: ShortcutRefresh, Action: func() {
 			result.Settings = captureSettings()
@@ -8694,9 +8697,11 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 			app.Stop()
 		}, Visible: true},
 		buttonSpec{Label: "Customize groups", Shortcut: "Ctrl+G", Action: customizeGroups, Visible: true, Primary: true},
+		buttonSpec{Label: ButtonPaste, Shortcut: ShortcutPaste, Action: pasteRanking, Visible: true},
 	}, true, firstNonEmptyText(page.ConfirmText, ButtonApply), ShortcutApply, func() { closeWithNav(NavBack) }, confirm)
+	updateDependencies()
 	addButtonRow(body, actionButtons)
-	addHints(body, []string{"Up/Down options | Space toggle | F5 refresh | Ctrl+G groups | Enter apply | F1 help"})
+	addHints(body, []string{"Up/Down options | Space toggle | F5 refresh | Ctrl+G groups | Ctrl+V paste ranking | Enter apply | F1 help"})
 
 	buttonHeight := 1
 	if actionButtons != nil {
@@ -8709,11 +8714,28 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 	contentRows := maxInt(18, settingsRows+2)
 	height := modalHeightForContent(messageHeight+referenceHeight+buttonHeight+hintsHeight+bodyBorderHeight+framePaddingHeight+contentRows, 34, 48)
 	mainRoot = infoModalRoot(modalFramePage(page.Breadcrumb, page.Path, page.Title), body, 144, height)
+	showValidationError = func(message string) {
+		validationVisible = true
+		modalBody := newButtonFlex()
+		modalBody.AddItem(textPanel("Invalid ranking order", message).SetScrollable(true), 0, 1, true)
+		closeValidation := func() {
+			validationVisible = false
+			setPageRoot(app, mainRoot)
+			app.SetFocus(rankingOrderInput)
+		}
+		addButtonRow(modalBody, closeOnlyModalButtons(nil, true, ButtonOK, "Enter", closeValidation, closeValidation))
+		setPageRoot(app, overlayRootOn(mainRoot, modalBody, 82, 15))
+		app.SetFocus(modalBody)
+	}
 	setPageRoot(app, mainRoot)
 	setFocusAt(focusIndex)
 	installInputCapture(app, func(event *tcell.EventKey) *tcell.EventKey {
-		if helpVisible {
-			_ = helpModal.HandleKey(app, event, closeHelp)
+		if validationVisible {
+			if event.Key() == tcell.KeyEscape || event.Key() == tcell.KeyEnter {
+				validationVisible = false
+				setPageRoot(app, mainRoot)
+				app.SetFocus(rankingOrderInput)
+			}
 			return nil
 		}
 		if shortcutMatchesEvent(ShortcutHelp, event) {
@@ -8728,6 +8750,10 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 		}
 		if shortcutMatchesEvent("Ctrl+G", event) {
 			customizeGroups()
+			return nil
+		}
+		if shortcutMatchesEvent(ShortcutPaste, event) {
+			pasteRanking()
 			return nil
 		}
 		if input := focusedInput(); input != nil && inputFieldEditKey(event) {
@@ -9918,7 +9944,6 @@ func RunBlastFilterModal(page BlastFilterPage) (BlastFilterResult, error) {
 	app := newApp()
 	var result BlastFilterResult
 	settings := normalizeTUIBlastFilterSettings(page.Settings)
-	helpVisible := false
 	var mainRoot tview.Primitive
 
 	newInput := func(label string, text string, width int) *tview.InputField {
@@ -10398,25 +10423,8 @@ func RunBlastFilterModal(page BlastFilterPage) (BlastFilterResult, error) {
 		app.Stop()
 	}
 
-	var closeHelp func()
-	var helpModal *localizedHelpModal
 	showHelp := func() {
-		helpVisible = true
-		if helpModal == nil {
-			helpModal = newLocalizedHelpModal(app, blastFilterHelpPages(), func() {
-				if closeHelp != nil {
-					closeHelp()
-				}
-			})
-		}
-		helpModal.SetLanguage(app, int(helpLanguageIndex.Load()))
-		setPageRoot(app, infoModalRoot(modalFramePage(page.Breadcrumb, page.Path, helpModal.Title()), helpModal.Body(), 118, 40))
-		app.SetFocus(helpModal.TextView())
-	}
-	closeHelp = func() {
-		helpVisible = false
-		setPageRoot(app, mainRoot)
-		setModuleFocus(moduleIndex)
+		_ = openOnlineHelp(helpTopicBlastFilter)
 	}
 
 	addButtonRow(module, closeOnlyModalButtons([]buttonSpec{
@@ -10435,10 +10443,6 @@ func RunBlastFilterModal(page BlastFilterPage) (BlastFilterResult, error) {
 	setActivePage(activePage)
 	setModuleFocus(moduleIndex)
 	installInputCapture(app, func(event *tcell.EventKey) *tcell.EventKey {
-		if helpVisible {
-			_ = helpModal.HandleKey(app, event, closeHelp)
-			return nil
-		}
 		if shortcutMatchesEvent(ShortcutHelp, event) {
 			showHelp()
 			return nil
@@ -10678,7 +10682,7 @@ func normalizeTUIFamilyBlastSettings(settings FamilyBlastSettings) FamilyBlastSe
 		settings.MinimumGroupSize = "2"
 	}
 	if strings.TrimSpace(settings.RankingTieBreakerOrder) == "" {
-		settings.RankingTieBreakerOrder = "evalue,reference,identity,coverage,bitscore"
+		settings.RankingTieBreakerOrder = model.DefaultFamilyRankingOrder
 	}
 	if settings.PrependOnlyFirstQuery {
 		settings.PrependOnlyFirstQuery = true

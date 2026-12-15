@@ -197,6 +197,7 @@ Must preserve:
 - family BLAST settings
   - `Enabled`
   - `GroupByDetectedPrefix`
+  - `MergeAllQueries`
   - `MergeRowsByTarget`
   - `KeepBestHitPerTarget`
   - `PrependOnlyFirstQuery`

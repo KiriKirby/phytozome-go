@@ -273,7 +273,7 @@ func (w *BlastWizard) runMainKeywordAction(ctx context.Context, state tui.MainIn
 			return resolveErr
 		}
 		rows = resolvedRows
-		return w.runMainKeywordRowsBySpecies(ctx, rows, speciesByRow, wide)
+		return w.runMainKeywordRowsBySpecies(ctx, state, rows, rowIndexes, speciesByRow, wide)
 	}
 	keywords := make([]string, 0, len(rows))
 	manualLabels := make([]string, 0, len(rows))
@@ -493,7 +493,7 @@ func (w *BlastWizard) resolveMainKeywordRowSpecies(ctx context.Context, src sour
 	return rows, byRow, nil
 }
 
-func (w *BlastWizard) runMainKeywordRowsBySpecies(ctx context.Context, rows []tui.MainKeywordRow, speciesByRow map[int]model.SpeciesCandidate, wide bool) error {
+func (w *BlastWizard) runMainKeywordRowsBySpecies(ctx context.Context, state tui.MainInterfaceState, rows []tui.MainKeywordRow, rowIndexes []int, speciesByRow map[int]model.SpeciesCandidate, wide bool) error {
 	results := make([]keywordSearchResult, len(rows))
 	workers := keywordSearchWorkerCountForSource(w.source, speciesByRow[0], len(rows))
 	if workers < 1 {
@@ -543,6 +543,25 @@ func (w *BlastWizard) runMainKeywordRowsBySpecies(ctx context.Context, rows []tu
 		groups[i] = model.KeywordSearchGroup{SearchTerm: row.SearchTerm, Rows: results[i].rows, SearchStartedAt: results[i].started, SearchEndedAt: results[i].ended, SearchDurationMS: results[i].ended.Sub(results[i].started).Milliseconds()}
 	}
 	selected := speciesByRow[0]
+	needsLabelAuto := mainKeywordMissingSymbolIndexes(state.Keyword.Rows, rowIndexes)
+	if len(needsLabelAuto) > 0 {
+		choice, choiceErr := w.confirmMainAutoIdentify("Symbol name", true, "Some rows have a search term but no Symbol name. Auto identify the blank Symbol name cells before search?", true)
+		if choiceErr != nil {
+			return choiceErr
+		}
+		switch choice {
+		case mainAutoIdentifyClose:
+			return prompt.ErrBackToQueryInput
+		case mainAutoIdentifyAuto:
+			identifications, identifyErr := w.autoIdentifyKeywordLabelsWithProgress(ctx, selected, groups)
+			if identifyErr != nil {
+				return identifyErr
+			}
+			mainApplyKeywordSymbolIdentifications(&state, rowIndexes, needsLabelAuto, identifications)
+			state.ActiveTab = "keyword"
+			return mainInterfaceStateUpdate{state: state}
+		}
+	}
 	return w.executeMainKeywordRows(ctx, selected, keywords, labels, loci, wide, false, false, groups)
 }
 

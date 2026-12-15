@@ -1150,13 +1150,15 @@ Every `model.FamilyBlastSettings` field must be shown:
 | --- | --- |
 | `Enabled` | whether Family BLAST grouping was applied |
 | `GroupByDetectedPrefix` | whether the program detects common family prefixes |
-| `MergeRowsByTarget` | whether rows from member queries are merged by target key |
-| `KeepBestHitPerTarget` | whether one best-ranked row is kept when a target appears multiple times |
+| `MergeAllQueries` | whether every query is explicitly placed into one family |
+| `MergeRowsByTarget` | whether rows from member queries are compared within the same normalized target Gene ID |
+| `KeepBestHitPerTarget` | whether strictly weaker rows are removed while complete ranking ties are retained |
 | `MinimumGroupSize` | minimum number of member queries needed for a family group |
 | `StripTrailingQueryIndex` | whether trailing numeric member indexes are stripped |
 | `StripAfterNumberSuffix` | whether suffixes after the first member number are stripped |
-| `UseUniProtReference` | whether UniProt evidence contributes to best-hit merge scoring |
-| `UseInterProReference` | whether InterPro evidence contributes to best-hit merge scoring |
+| `UseUniProtReference` | whether UniProt ranking columns were available for explicitly named rules |
+| `UseInterProReference` | whether InterPro ranking columns were available for explicitly named rules |
+| `RankingTieBreakerOrder` | validated short-code fallback rules, evaluated from left to right |
 
 Required detection explanation:
 
@@ -1183,7 +1185,7 @@ Required diagrams/charts:
 
 Required merge explanation:
 
-Target key priority:
+Normalized target Gene ID source priority:
 
 `Protein -> SubjectID -> SequenceID -> TranscriptID -> GeneReportURL`
 
@@ -1194,37 +1196,21 @@ Target key normalization:
 - for URLs, use final path segment
 - remove transcript suffix patterns such as `_t1`, `.t1`, `-t1`, `.1`
 
-Representative selection order:
-
-1. higher family reference score
-2. lower E-value
-3. higher percent identity
-4. higher align-query-length percent
-5. higher bitscore
-6. earlier row if still tied
-
-Family reference score formula:
-
-InterPro contribution, when enabled:
-
-`present +80`, `partial +40`, `uncertain +5`, `missing -80`, plus `InterProCoveragePercent / 10`
-
-UniProt contribution, when enabled:
-
-`UniProtAccession present +20`, `Reviewed +30`, `Fragment -30`, `SequenceCaution -10`, and length-ratio distance from 100%:
-
-- distance <= 10: `+25`
-- distance <= 30: `+10`
-- distance >= 60: `-20`
+Representative selection uses the validated `RankingTieBreakerOrder` DSL. Rules
+are evaluated from left to right, unavailable ordinary values skip to the next
+rule, and status blank is an explicit rankable state. A row is removed only if
+another row with the same normalized target Gene ID is strictly better. If all
+usable rules tie, both rows remain. The default is
+`m>,i>,c>,e>` (motif count, identity, coverage, E-value; all larger-is-better).
 
 Required formula and aggregate evidence:
 
 For at least one merged target when available, show:
 
 - member rows that hit the same target
-- reference score components
-- E-value/identity/coverage/bitscore tie-break values
-- chosen row and reason
+- parsed fallback rules and each usable compared value
+- skipped rules and their unavailable column/value reason
+- chosen row and reason, or the retained-tie explanation
 
 ### Chapter 11 Contract: BLAST Filter Analysis
 
