@@ -34,7 +34,7 @@ func main() {
 		columns = append(columns, columnReference{
 			ID:     id,
 			Header: prompt.ColumnDetailLabel(id, prompt.ColumnDisplayOptions{}),
-			Help:   prompt.ColumnHelpText(id),
+			Help:   prompt.ColumnHelpEnglish(id),
 		})
 	}
 	ranking := make([]rankingReference, 0)

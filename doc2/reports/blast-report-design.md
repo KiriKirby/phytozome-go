@@ -1158,7 +1158,7 @@ Every `model.FamilyBlastSettings` field must be shown:
 | `StripAfterNumberSuffix` | whether suffixes after the first member number are stripped |
 | `UseUniProtReference` | whether UniProt ranking columns were available for explicitly named rules |
 | `UseInterProReference` | whether InterPro ranking columns were available for explicitly named rules |
-| `RankingTieBreakerOrder` | validated short-code fallback rules, evaluated from left to right |
+| `RankingTieBreakerOrder` | validated numeric-column fallback rules, evaluated from left to right |
 
 Required detection explanation:
 
@@ -1201,7 +1201,8 @@ are evaluated from left to right, unavailable ordinary values skip to the next
 rule, and status blank is an explicit rankable state. A row is removed only if
 another row with the same normalized target Gene ID is strictly better. If all
 usable rules tie, both rows remain. The default is
-`m>,i>,c>,e>` (motif count, identity, coverage, E-value; all larger-is-better).
+`39>,35>,36>,38>` (numeric column numbers for motif count, identity, coverage,
+and E-value; all larger-is-better).
 
 Required formula and aggregate evidence:
 

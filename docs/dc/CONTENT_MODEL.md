@@ -45,4 +45,6 @@ topic data. The generator writes only the HTML pages that it owns under
 The generator runs `go run ./cmd/doc-column-reference` to build the unified
 `column-reference.html` table directly from the program's canonical column
 registry. Add or change column help in `internal/prompt/column_registry.go`, not
-in generated HTML.
+in generated HTML. The public page contains English definitions only and uses
+a fixed table layout with wrapping inside every cell so long identifiers cannot
+widen the legacy 760-pixel page.

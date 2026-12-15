@@ -832,7 +832,7 @@ func blastFamilyReportBatch(runs []blastQueryRun) *report.FamilyBlastReport {
 		{Name: "Keep detected subgroups as separate families", Value: fmt.Sprintf("%t", familySettings.KeepDistinctQuerySubgroups), Explanation: "Detected subgroups remain separate instead of being collapsed into the broader family name."},
 		{Name: "UniProt ranking columns available", Value: fmt.Sprintf("%t", familySettings.UseUniProtReference), Explanation: "UniProt-derived ranking codes are usable only when the corresponding values exist and are named in the ranking order."},
 		{Name: "InterPro ranking columns available", Value: fmt.Sprintf("%t", familySettings.UseInterProReference), Explanation: "InterPro-derived ranking codes are usable only when the corresponding values exist and are named in the ranking order."},
-		{Name: "ranking fallback order", Value: familySettings.RankingTieBreakerOrder, Explanation: "Validated short-code rules are evaluated left to right; unavailable values are skipped and complete ties are retained."},
+		{Name: "ranking fallback order", Value: familySettings.RankingTieBreakerOrder, Explanation: "Validated numeric column rules are evaluated left to right; unavailable values are skipped and complete ties are retained."},
 	}
 	return &report.FamilyBlastReport{
 		Settings: settingsRows,

@@ -1422,6 +1422,74 @@ func TestFamilyBlastModalRootsKeepOnlyBaseBackground(t *testing.T) {
 	}
 }
 
+func TestFamilyBlastMergeAllToggleDoesNotDeadlockAndPreservesDisabledValues(t *testing.T) {
+	oldNewApp := newApp
+	oldRunApp := runApp
+	defer func() {
+		newApp = oldNewApp
+		runApp = oldRunApp
+	}()
+	ready := make(chan tcell.SimulationScreen, 1)
+	newApp = func() *tview.Application {
+		configStyles()
+		app := tview.NewApplication().EnableMouse(true).EnablePaste(true)
+		screen := tcell.NewSimulationScreen("UTF-8")
+		if err := screen.Init(); err != nil {
+			t.Fatalf("screen init: %v", err)
+		}
+		screen.SetSize(160, 50)
+		app.SetScreen(screen)
+		ready <- screen
+		return app
+	}
+	runApp = func(app *tview.Application) error { return app.Run() }
+
+	type modalResult struct {
+		result FamilyBlastResult
+		err    error
+	}
+	done := make(chan modalResult, 1)
+	settings := FamilyBlastSettings{
+		Enabled:                    true,
+		GroupByDetectedPrefix:      true,
+		MergeRowsByTarget:          true,
+		KeepBestHitPerTarget:       true,
+		MinimumGroupSize:           "2",
+		StripLeadingSpeciesPrefix:  true,
+		StripTrailingQueryIndex:    true,
+		StripAfterNumberSuffix:     true,
+		NormalizeInnerPunctuation:  true,
+		StripTerminalSubtypeSuffix: true,
+		RankingTieBreakerOrder:     "39>,35>,36>,38>",
+	}
+	go func() {
+		result, err := RunFamilyBlastModal(FamilyBlastPage{Title: "Family BLAST", Settings: settings})
+		done <- modalResult{result: result, err: err}
+	}()
+	screen := <-ready
+	time.Sleep(40 * time.Millisecond)
+	// Focus starts on the master checkbox. Move to Merge all, toggle it, then
+	// Apply. The former synchronous app.Draw call deadlocked on this Space key.
+	screen.InjectKey(tcell.KeyDown, 0, tcell.ModNone)
+	screen.InjectKey(tcell.KeyDown, 0, tcell.ModNone)
+	screen.InjectKey(tcell.KeyRune, ' ', tcell.ModNone)
+	screen.InjectKey(tcell.KeyEnter, 0, tcell.ModNone)
+	select {
+	case got := <-done:
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		if !got.result.Settings.MergeAllQueries {
+			t.Fatal("Merge all should be enabled")
+		}
+		if got.result.Settings.GroupByDetectedPrefix != settings.GroupByDetectedPrefix || got.result.Settings.StripLeadingSpeciesPrefix != settings.StripLeadingSpeciesPrefix {
+			t.Fatalf("disabled values changed: got %#v start %#v", got.result.Settings, settings)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Family BLAST modal froze after toggling Merge all")
+	}
+}
+
 func TestButtonRowMouseFocusesActiveButton(t *testing.T) {
 	row := buttonRow(buttonSpec{
 		Label:    ButtonPaste,

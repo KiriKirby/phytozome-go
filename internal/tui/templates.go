@@ -2145,6 +2145,11 @@ func (c *checkboxModule) MouseHandler() func(action tview.MouseAction, event *tc
 		if event == nil || !c.InRect(event.Position()) {
 			return false, nil
 		}
+		if c.enabled != nil && !c.enabled() {
+			// Match native disabled controls: keep the current value and consume
+			// the click without moving focus or invoking the change callback.
+			return true, nil
+		}
 		if action == tview.MouseLeftDown {
 			if setFocus != nil {
 				setFocus(c)
@@ -8562,9 +8567,27 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 	mergeBox.SetEnabled(func() bool { return settings.Enabled })
 	bestBox.SetEnabled(func() bool { return settings.Enabled && settings.MergeRowsByTarget })
 	var actionButtons *buttonRowPrimitive
+	minGroupEnabled := true
+	rankingOrderEnabled := true
 	updateDependencies := func() {
-		minGroupInput.SetDisabled(!cleanupEnabled())
-		rankingOrderInput.SetDisabled(!settings.Enabled || !settings.MergeRowsByTarget || !settings.KeepBestHitPerTarget)
+		minGroupEnabled = cleanupEnabled()
+		rankingOrderEnabled = settings.Enabled && settings.MergeRowsByTarget && settings.KeepBestHitPerTarget
+		minGroupInput.SetDisabled(!minGroupEnabled)
+		rankingOrderInput.SetDisabled(!rankingOrderEnabled)
+		if minGroupEnabled {
+			minGroupInput.SetFieldTextColor(tview.Styles.PrimaryTextColor)
+			minGroupInput.SetLabelColor(tview.Styles.PrimaryTextColor)
+		} else {
+			minGroupInput.SetFieldTextColor(colorMuted)
+			minGroupInput.SetLabelColor(colorMuted)
+		}
+		if rankingOrderEnabled {
+			rankingOrderInput.SetFieldTextColor(tview.Styles.PrimaryTextColor)
+			rankingOrderInput.SetLabelColor(tview.Styles.PrimaryTextColor)
+		} else {
+			rankingOrderInput.SetFieldTextColor(colorMuted)
+			rankingOrderInput.SetLabelColor(colorMuted)
+		}
 		if actionButtons != nil {
 			for index := range actionButtons.buttons {
 				if actionButtons.buttons[index].Label == "Customize groups" {
@@ -8578,7 +8601,6 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 		settings.CustomizeGroups = false
 		detectedModule.SetText(strings.Join(buildPreviewLines(), "\n"))
 		updateDependencies()
-		app.Draw()
 	}
 	minGroupInput.SetChangedFunc(func(string) { markSettingsChanged() })
 	rankingOrderInput.SetChangedFunc(func(string) { markSettingsChanged() })
@@ -8622,7 +8644,7 @@ func RunFamilyBlastModal(page FamilyBlastPage) (FamilyBlastResult, error) {
 	showValidationError := func(string) {}
 	validateRanking := func() bool {
 		if _, err := model.ParseFamilyBlastRanking(rankingOrderInput.GetText()); err != nil {
-			showValidationError("The ranking fallback order is invalid:\n\n" + err.Error() + "\n\nOpen Help (F1) for the column-code and status-order tables.")
+			showValidationError("The ranking fallback order is invalid:\n\n" + err.Error() + "\n\nOpen Help (F1) for the column-number and status-order tables.")
 			return false
 		}
 		return true

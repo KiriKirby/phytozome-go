@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const DefaultFamilyRankingOrder = "m>,i>,c>,e>"
+const DefaultFamilyRankingOrder = "39>,35>,36>,38>"
 
 type FamilyRankingRule struct {
 	Code        string
@@ -17,6 +17,7 @@ type FamilyRankingRule struct {
 
 type FamilyRankingColumn struct {
 	Code        string
+	LegacyCode  string
 	Name        string
 	Kind        string
 	StatusCodes string
@@ -41,7 +42,7 @@ func ParseFamilyBlastRanking(value string) ([]FamilyRankingRule, error) {
 		}
 		column, suffix, ok := familyRankingColumnForToken(token)
 		if !ok {
-			return nil, fmt.Errorf("ranking item %q uses an unknown column code", token)
+			return nil, fmt.Errorf("ranking item %q uses an unknown column number", token)
 		}
 		if seen[column.Code] {
 			return nil, fmt.Errorf("ranking column %q is listed more than once", column.Code)
@@ -50,17 +51,17 @@ func ParseFamilyBlastRanking(value string) ([]FamilyRankingRule, error) {
 		rule := FamilyRankingRule{Code: column.Code, column: column}
 		if column.Kind == "number" || column.Kind == "motif" {
 			if suffix != ">" && suffix != "<" {
-				return nil, fmt.Errorf("numeric column %q must end in > (larger is better) or < (smaller is better)", column.Code)
+				return nil, fmt.Errorf("numeric column number %q must end in > (larger is better) or < (smaller is better)", column.Code)
 			}
 			rule.Direction = suffix[0]
 		} else {
 			order := strings.ToUpper(suffix)
 			if len(order) != len(column.StatusCodes) {
-				return nil, fmt.Errorf("status column %q must rank every state exactly once using %s", column.Code, column.StatusCodes)
+				return nil, fmt.Errorf("status column number %q must rank every state exactly once using %s", column.Code, column.StatusCodes)
 			}
 			for _, code := range column.StatusCodes {
 				if strings.Count(order, string(code)) != 1 {
-					return nil, fmt.Errorf("status column %q must rank every state exactly once using %s", column.Code, column.StatusCodes)
+					return nil, fmt.Errorf("status column number %q must rank every state exactly once using %s", column.Code, column.StatusCodes)
 				}
 			}
 			rule.StatusOrder = order
@@ -110,9 +111,28 @@ func CompareFamilyBlastRows(left, right BlastResultRow, rules []FamilyRankingRul
 
 func familyRankingColumnForToken(token string) (FamilyRankingColumn, string, bool) {
 	lower := strings.ToLower(strings.TrimSpace(token))
+	digits := 0
+	for digits < len(lower) && lower[digits] >= '0' && lower[digits] <= '9' {
+		digits++
+	}
+	if digits > 0 {
+		code := strings.TrimLeft(lower[:digits], "0")
+		if code == "" {
+			code = "0"
+		}
+		for _, column := range familyRankingColumns {
+			if column.Code == code {
+				return column, strings.TrimSpace(lower[digits:]), true
+			}
+		}
+		return FamilyRankingColumn{}, "", false
+	}
+	// Accept the short codes written by the immediately preceding release so
+	// saved settings remain readable. New UI defaults and documentation expose
+	// only the stable numeric column numbers.
 	for _, column := range familyRankingColumns {
-		if strings.HasPrefix(lower, column.Code) {
-			return column, strings.TrimSpace(lower[len(column.Code):]), true
+		if strings.HasPrefix(lower, column.LegacyCode) {
+			return column, strings.TrimSpace(lower[len(column.LegacyCode):]), true
 		}
 	}
 	return FamilyRankingColumn{}, "", false
@@ -186,7 +206,7 @@ func statusColumn(code, name, codes, help string, getter func(BlastResultRow) st
 }
 
 // Keep longer codes before their prefixes so token parsing is unambiguous.
-var familyRankingColumns = []FamilyRankingColumn{
+var familyRankingColumns = numberFamilyRankingColumns([]FamilyRankingColumn{
 	stringNumericColumn("fsa", "family semantic agreement percent", func(r BlastResultRow) string { return r.FamilySemanticAgreementPercent }),
 	intColumn("fsm", "family semantic annotation match count", func(r BlastResultRow) int { return r.FamilySemanticAnnotationMatchCount }),
 	stringNumericColumn("fcc", "family consensus coverage percent", func(r BlastResultRow) string { return r.FamilyConsensusCoveragePercent }),
@@ -244,4 +264,12 @@ var familyRankingColumns = []FamilyRankingColumn{
 	floatColumn("b", "bit score", func(r BlastResultRow) float64 { return r.Bitscore }),
 	stringNumericColumn("e", "E-value", func(r BlastResultRow) string { return r.EValue }),
 	{Code: "m", Name: "motif match count", Kind: "motif", number: rankingMotifCount},
+})
+
+func numberFamilyRankingColumns(columns []FamilyRankingColumn) []FamilyRankingColumn {
+	for index := range columns {
+		columns[index].LegacyCode = columns[index].Code
+		columns[index].Code = strconv.Itoa(index + 1)
+	}
+	return columns
 }

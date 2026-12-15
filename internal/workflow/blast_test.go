@@ -481,7 +481,7 @@ func TestApplyFamilyBlastPlanMergesTranscriptIsoformsByTargetGene(t *testing.T) 
 	}
 	settings := model.DefaultFamilyBlastSettings()
 	settings.UseInterProReference = true
-	settings.RankingTieBreakerOrder = "ircABCDN"
+	settings.RankingTieBreakerOrder = "10ABCDN"
 	plan := &familyBlastPlan{
 		Settings: settings,
 		Groups:   []familyBlastGroup{{Name: "C3H", Indexes: []int{0, 1}, Labels: []string{"C3H1", "C3H2"}}},
@@ -525,7 +525,7 @@ func TestApplyFamilyBlastPlanUsesExternalReferenceEvidenceWhenMerging(t *testing
 	settings := model.DefaultFamilyBlastSettings()
 	settings.UseUniProtReference = true
 	settings.UseInterProReference = true
-	settings.RankingTieBreakerOrder = "ircABCDN,uenABN"
+	settings.RankingTieBreakerOrder = "10ABCDN,11ABN"
 	plan := &familyBlastPlan{
 		Settings: settings,
 		Groups:   []familyBlastGroup{{Name: "PAL", Indexes: []int{0, 1}, Labels: []string{"PAL1", "PAL2"}}},

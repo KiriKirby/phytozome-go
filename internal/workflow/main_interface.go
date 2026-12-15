@@ -238,6 +238,85 @@ func (w *BlastWizard) runMainExploreAction(ctx context.Context, tool string) err
 	}
 }
 
+func (w *BlastWizard) loadMainSpeciesCandidatesWithProgress(ctx context.Context, src source.DataSource, mode QueryMode) ([]model.SpeciesCandidate, error) {
+	run := func(taskCtx context.Context, update func(string)) ([]model.SpeciesCandidate, error) {
+		if update != nil {
+			update("Loading species and release information...")
+		}
+		return w.speciesCandidatesForSource(taskCtx, src, nil)
+	}
+	if w.suppressTaskModals {
+		return run(ctx, nil)
+	}
+	return tui.RunTaskValueContext(tui.TaskPage{
+		Path:        w.tuiPath(mainInterfaceModeLabel(mode), "Loading species"),
+		Title:       "Loading " + databaseDisplayName(src.Name()) + " species",
+		Description: "Reading the available species and release metadata before continuing.",
+		Initial:     "Loading species and release information...",
+		CancelError: prompt.ErrBackToQueryInput,
+	}, func(taskCtx context.Context, update func(string)) ([]model.SpeciesCandidate, error) {
+		return run(mergeContexts(ctx, taskCtx), update)
+	})
+}
+
+func mainInterfaceModeLabel(mode QueryMode) string {
+	switch mode {
+	case ModeBlast:
+		return "BLAST"
+	case ModeFamily:
+		return "Family"
+	case ModeKeyword:
+		return "Keyword"
+	default:
+		return strings.ToUpper(strings.TrimSpace(string(mode)))
+	}
+}
+
+func (w *BlastWizard) searchMainKeywordGroupsWithProgress(ctx context.Context, selected model.SpeciesCandidate, keywords []string, wide bool) ([]model.KeywordSearchGroup, error) {
+	run := func(taskCtx context.Context, update func(int, string)) ([]model.KeywordSearchGroup, error) {
+		return w.searchKeywordGroupsWithProgress(taskCtx, selected, keywords, nil, wide, update)
+	}
+	if w.suppressTaskModals {
+		return run(ctx, nil)
+	}
+	return tui.RunProgressTaskValueContext(tui.TaskPage{
+		Path:        w.tuiPath("Keyword", "Searching"),
+		Title:       "Searching keyword rows",
+		Description: "Searching every keyword row and keeping its source and release context.",
+		Initial:     "Searching keyword rows...",
+		Total:       len(keywords),
+		CancelError: prompt.ErrBackToQueryInput,
+	}, func(taskCtx context.Context, update func(int, string)) ([]model.KeywordSearchGroup, error) {
+		return run(mergeContexts(ctx, taskCtx), update)
+	})
+}
+
+func (w *BlastWizard) searchMainCYPKeywordRowsWithProgress(ctx context.Context, src source.DataSource, rows []tui.MainKeywordRow, wide bool) ([]model.KeywordSearchGroup, error) {
+	run := func(taskCtx context.Context, update func(string)) ([]model.KeywordSearchGroup, error) {
+		if update != nil {
+			update(fmt.Sprintf("Searching CYP rows... 0/%d", len(rows)))
+		}
+		groups, err := w.searchCYPKeywordRows(taskCtx, src, rows, wide)
+		if update != nil && err == nil {
+			update(fmt.Sprintf("Searched CYP rows... %d/%d", len(rows), len(rows)))
+		}
+		return groups, err
+	}
+	if w.suppressTaskModals {
+		return run(ctx, nil)
+	}
+	return tui.RunTaskValueContext(tui.TaskPage{
+		Path:        w.tuiPath("Keyword", "Searching CYP"),
+		Title:       "Searching CYP rows",
+		Description: "Searching the local CYP/P450 database for every configured row.",
+		Initial:     "Searching CYP rows...",
+		Total:       len(rows),
+		CancelError: prompt.ErrBackToQueryInput,
+	}, func(taskCtx context.Context, update func(string)) ([]model.KeywordSearchGroup, error) {
+		return run(mergeContexts(ctx, taskCtx), update)
+	})
+}
+
 func (w *BlastWizard) runMainKeywordAction(ctx context.Context, state tui.MainInterfaceState, wide bool) error {
 	state = tui.NormalizeMainInterfaceState(state)
 	src, err := w.mainInterfaceDataSource(state.Keyword.DatabaseID)
@@ -305,7 +384,7 @@ func (w *BlastWizard) runMainKeywordAction(ctx context.Context, state tui.MainIn
 			}
 			_ = selectedForRow
 		}
-		groups, searchErr := w.searchCYPKeywordRows(ctx, src, rows, wide)
+		groups, searchErr := w.searchMainCYPKeywordRowsWithProgress(ctx, src, rows, wide)
 		if searchErr != nil {
 			return searchErr
 		}
@@ -464,7 +543,7 @@ func mainInterfaceSourceUsesPerRowSpecies(src source.DataSource, mode QueryMode)
 }
 
 func (w *BlastWizard) resolveMainKeywordRowSpecies(ctx context.Context, src source.DataSource, state tui.MainKeywordState, rows []tui.MainKeywordRow) ([]tui.MainKeywordRow, map[int]model.SpeciesCandidate, error) {
-	candidates, err := w.speciesCandidatesForSource(ctx, src, nil)
+	candidates, err := w.loadMainSpeciesCandidatesWithProgress(ctx, src, ModeKeyword)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -494,43 +573,9 @@ func (w *BlastWizard) resolveMainKeywordRowSpecies(ctx context.Context, src sour
 }
 
 func (w *BlastWizard) runMainKeywordRowsBySpecies(ctx context.Context, state tui.MainInterfaceState, rows []tui.MainKeywordRow, rowIndexes []int, speciesByRow map[int]model.SpeciesCandidate, wide bool) error {
-	results := make([]keywordSearchResult, len(rows))
-	workers := keywordSearchWorkerCountForSource(w.source, speciesByRow[0], len(rows))
-	if workers < 1 {
-		workers = 1
-	}
-	if workers > len(rows) {
-		workers = len(rows)
-	}
-	jobs := make(chan int)
-	var wg sync.WaitGroup
-	var firstErr error
-	var mu sync.Mutex
-	for n := 0; n < workers; n++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for i := range jobs {
-				started := time.Now()
-				got, err := w.searchKeywordRowsWithTimeout(ctx, speciesByRow[i], rows[i].SearchTerm, wide)
-				results[i] = keywordSearchResult{index: i, started: started, ended: time.Now(), rows: got, err: err}
-				if err != nil {
-					mu.Lock()
-					if firstErr == nil {
-						firstErr = err
-					}
-					mu.Unlock()
-				}
-			}
-		}()
-	}
-	for i := range rows {
-		jobs <- i
-	}
-	close(jobs)
-	wg.Wait()
-	if firstErr != nil {
-		return firstErr
+	results, err := w.searchMainKeywordRowsBySpeciesWithProgress(ctx, rows, speciesByRow, wide)
+	if err != nil {
+		return err
 	}
 	groups := make([]model.KeywordSearchGroup, len(rows))
 	keywords := make([]string, len(rows))
@@ -563,6 +608,67 @@ func (w *BlastWizard) runMainKeywordRowsBySpecies(ctx context.Context, state tui
 		}
 	}
 	return w.executeMainKeywordRows(ctx, selected, keywords, labels, loci, wide, false, false, groups)
+}
+
+func (w *BlastWizard) searchMainKeywordRowsBySpeciesWithProgress(ctx context.Context, rows []tui.MainKeywordRow, speciesByRow map[int]model.SpeciesCandidate, wide bool) ([]keywordSearchResult, error) {
+	run := func(taskCtx context.Context, update func(int, string)) ([]keywordSearchResult, error) {
+		results := make([]keywordSearchResult, len(rows))
+		workers := keywordSearchWorkerCountForSource(w.source, speciesByRow[0], len(rows))
+		if workers < 1 {
+			workers = 1
+		}
+		if workers > len(rows) {
+			workers = len(rows)
+		}
+		jobs := make(chan int)
+		var wg sync.WaitGroup
+		var firstErr error
+		var mu sync.Mutex
+		completed := 0
+		for n := 0; n < workers; n++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range jobs {
+					started := time.Now()
+					got, err := w.searchKeywordRowsWithTimeout(taskCtx, speciesByRow[i], rows[i].SearchTerm, wide)
+					results[i] = keywordSearchResult{index: i, started: started, ended: time.Now(), rows: got, err: err}
+					mu.Lock()
+					completed++
+					current := completed
+					if err != nil {
+						if firstErr == nil {
+							firstErr = err
+						}
+					}
+					mu.Unlock()
+					safeProgress(update)(current, fmt.Sprintf("Searched keyword rows... %d/%d", current, len(rows)))
+				}
+			}()
+		}
+		for i := range rows {
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
+		if firstErr != nil {
+			return nil, firstErr
+		}
+		return results, nil
+	}
+	if w.suppressTaskModals {
+		return run(ctx, nil)
+	}
+	return tui.RunProgressTaskValueContext(tui.TaskPage{
+		Path:        w.tuiPath("Keyword", "Searching species rows"),
+		Title:       "Searching species rows",
+		Description: "Searching each row against its selected species and release.",
+		Initial:     "Searching keyword rows...",
+		Total:       len(rows),
+		CancelError: prompt.ErrBackToQueryInput,
+	}, func(taskCtx context.Context, update func(int, string)) ([]keywordSearchResult, error) {
+		return run(mergeContexts(ctx, taskCtx), update)
+	})
 }
 
 func (w *BlastWizard) searchOrdinaryNCBICompleteTerms(ctx context.Context, selected model.SpeciesCandidate, keywords []string, wide bool) ([]model.KeywordSearchGroup, error) {
@@ -725,7 +831,7 @@ func (w *BlastWizard) searchCYPKeywordRows(ctx context.Context, src source.DataS
 }
 
 func (w *BlastWizard) loadMainKeywordGroupsForAutoIdentify(ctx context.Context, selected model.SpeciesCandidate, keywords []string, wide bool) ([]model.KeywordSearchGroup, error) {
-	groups, err := w.searchKeywordGroups(ctx, selected, keywords, nil, wide)
+	groups, err := w.searchMainKeywordGroupsWithProgress(ctx, selected, keywords, wide)
 	if err != nil {
 		return nil, err
 	}
@@ -967,7 +1073,7 @@ func (w *BlastWizard) executeMainKeywordRows(ctx context.Context, selected model
 	groups := cloneKeywordSearchGroups(preloadedGroups)
 	var err error
 	if len(groups) == 0 {
-		groups, err = w.searchKeywordGroups(ctx, selected, keywords, nil, wide)
+		groups, err = w.searchMainKeywordGroupsWithProgress(ctx, selected, keywords, wide)
 		if err != nil {
 			return err
 		}
@@ -1092,7 +1198,11 @@ func (w *BlastWizard) runMainBlastAction(ctx context.Context, state tui.MainInte
 	if len(rows) == 0 {
 		return w.showInfo("BLAST input", "BLAST input was empty. Please paste one or more queries.", prompt.ErrBackToQueryInput)
 	}
-	resolvedRows, speciesByRow, err := w.resolveMainBlastRowSpecies(ctx, src, state.Blast, rows)
+	candidates, err := w.loadMainSpeciesCandidatesWithProgress(ctx, src, ModeBlast)
+	if err != nil {
+		return err
+	}
+	resolvedRows, speciesByRow, err := resolveMainBlastRowSpeciesFromCandidates(state.Blast, rows, candidates)
 	if err != nil {
 		return err
 	}
@@ -1117,10 +1227,6 @@ func (w *BlastWizard) runMainBlastAction(ctx context.Context, state tui.MainInte
 		if i < len(rows) && strings.TrimSpace(rows[i].GeneLocus) != "" {
 			setBlastQueryItemGeneLocus(&items[i], rows[i].GeneLocus)
 		}
-	}
-	candidates, err := w.speciesCandidatesForSource(ctx, src, nil)
-	if err != nil {
-		return err
 	}
 	prepared, err := w.resolveBlastQueryItems(ctx, items, candidates)
 	if err != nil {
@@ -1184,10 +1290,14 @@ func (w *BlastWizard) runMainBlastAction(ctx context.Context, state tui.MainInte
 }
 
 func (w *BlastWizard) resolveMainBlastRowSpecies(ctx context.Context, src source.DataSource, state tui.MainBlastState, rows []tui.MainBlastRow) ([]tui.MainBlastRow, map[int]model.SpeciesCandidate, error) {
-	candidates, err := w.speciesCandidatesForSource(ctx, src, nil)
+	candidates, err := w.loadMainSpeciesCandidatesWithProgress(ctx, src, ModeBlast)
 	if err != nil {
 		return nil, nil, err
 	}
+	return resolveMainBlastRowSpeciesFromCandidates(state, rows, candidates)
+}
+
+func resolveMainBlastRowSpeciesFromCandidates(state tui.MainBlastState, rows []tui.MainBlastRow, candidates []model.SpeciesCandidate) ([]tui.MainBlastRow, map[int]model.SpeciesCandidate, error) {
 	byRow := make(map[int]model.SpeciesCandidate, len(rows))
 	lastKey, lastLabel := state.FallbackSpeciesKey, state.FallbackSpeciesLabel
 	for i := range rows {
@@ -1722,12 +1832,12 @@ func (w *BlastWizard) mainInterfaceSelectedSpecies(ctx context.Context, src sour
 	if _, ok := src.(*ncbi.Client); ok && mode == ModeKeyword {
 		return ncbi.SyntheticSpeciesCandidate(searchTypeID), nil
 	}
-	candidates, err := w.speciesCandidatesForSource(ctx, src, nil)
-	if err != nil {
-		return model.SpeciesCandidate{}, err
-	}
 	if strings.EqualFold(src.Name(), "cyp") && mode == ModeKeyword {
 		return model.SpeciesCandidate{JBrowseName: "all", GenomeLabel: "All CYP species"}, nil
+	}
+	candidates, err := w.loadMainSpeciesCandidatesWithProgress(ctx, src, mode)
+	if err != nil {
+		return model.SpeciesCandidate{}, err
 	}
 	key = strings.TrimSpace(key)
 	if key != "" {
