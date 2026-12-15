@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"github.com/KiriKirby/phytozome-go/internal/appfs"
+	"github.com/KiriKirby/phytozome-go/internal/jsoncompat"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -147,7 +148,7 @@ func (c *Client) fetchAllPages(ctx context.Context, accession string) (Entry, er
 			entry.Accession = page.Metadata.Accession
 		}
 		if page.Metadata.Length > 0 {
-			entry.ProteinLength = page.Metadata.Length
+			entry.ProteinLength = int(page.Metadata.Length)
 		}
 		for _, result := range page.Results {
 			match := result.toMatch()
@@ -274,8 +275,8 @@ type apiPage struct {
 }
 
 type apiMetadata struct {
-	Accession string `json:"accession"`
-	Length    int    `json:"length"`
+	Accession string         `json:"accession"`
+	Length    jsoncompat.Int `json:"length"`
 }
 
 type apiResult struct {
@@ -293,8 +294,8 @@ type apiEntryMetadata struct {
 }
 
 type apiProtein struct {
-	ProteinLength int           `json:"protein_length"`
-	Locations     []apiLocation `json:"entry_protein_locations"`
+	ProteinLength jsoncompat.Int `json:"protein_length"`
+	Locations     []apiLocation  `json:"entry_protein_locations"`
 }
 
 type apiLocation struct {
@@ -303,9 +304,9 @@ type apiLocation struct {
 }
 
 type apiFragment struct {
-	Start    int    `json:"start"`
-	End      int    `json:"end"`
-	DCStatus string `json:"dc-status"`
+	Start    jsoncompat.Int `json:"start"`
+	End      jsoncompat.Int `json:"end"`
+	DCStatus string         `json:"dc-status"`
 }
 
 func (result apiResult) toMatch() Match {
@@ -337,7 +338,7 @@ func (result apiResult) toMatch() Match {
 				if fragment.Start <= 0 || fragment.End <= 0 {
 					continue
 				}
-				start, end := fragment.Start, fragment.End
+				start, end := int(fragment.Start), int(fragment.End)
 				if end < start {
 					start, end = end, start
 				}
@@ -354,7 +355,7 @@ func (result apiResult) toMatch() Match {
 func (result apiResult) firstProteinLength() int {
 	for _, protein := range result.Proteins {
 		if protein.ProteinLength > 0 {
-			return protein.ProteinLength
+			return int(protein.ProteinLength)
 		}
 	}
 	return 0

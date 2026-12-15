@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/KiriKirby/phytozome-go/internal/jsoncompat"
 	"github.com/KiriKirby/phytozome-go/internal/model"
 	"github.com/KiriKirby/phytozome-go/internal/netconfig"
 	"github.com/KiriKirby/phytozome-go/internal/searchengine/ncbiprotein"
@@ -103,8 +104,8 @@ type geneSummary struct {
 
 type eSearchResponse struct {
 	SearchResult struct {
-		Count string   `json:"count"`
-		IDs   []string `json:"idlist"`
+		Count jsoncompat.String  `json:"count"`
+		IDs   jsoncompat.Strings `json:"idlist"`
 	} `json:"esearchresult"`
 }
 
@@ -131,6 +132,50 @@ type eSummaryProteinDoc struct {
 	AccessionVersion string `json:"accessionversion"`
 }
 
+func (d *eSummaryProteinDoc) UnmarshalJSON(data []byte) error {
+	type wireDoc struct {
+		UID              jsoncompat.String `json:"uid"`
+		Caption          string            `json:"caption"`
+		Title            string            `json:"title"`
+		Extra            string            `json:"extra"`
+		GI               jsoncompat.Int    `json:"gi"`
+		CreateDate       string            `json:"createdate"`
+		UpdateDate       string            `json:"updatedate"`
+		TaxID            jsoncompat.Int    `json:"taxid"`
+		Length           jsoncompat.Int    `json:"slen"`
+		MolType          string            `json:"moltype"`
+		SourceDB         string            `json:"sourcedb"`
+		Genome           string            `json:"genome"`
+		Status           string            `json:"status"`
+		ReplacedBy       jsoncompat.String `json:"replacedby"`
+		Organism         string            `json:"organism"`
+		AccessionVersion string            `json:"accessionversion"`
+	}
+	var wire wireDoc
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	*d = eSummaryProteinDoc{
+		UID:              string(wire.UID),
+		Caption:          wire.Caption,
+		Title:            wire.Title,
+		Extra:            wire.Extra,
+		GI:               int64(wire.GI),
+		CreateDate:       wire.CreateDate,
+		UpdateDate:       wire.UpdateDate,
+		TaxID:            int(wire.TaxID),
+		Length:           int(wire.Length),
+		MolType:          wire.MolType,
+		SourceDB:         wire.SourceDB,
+		Genome:           wire.Genome,
+		Status:           wire.Status,
+		ReplacedBy:       string(wire.ReplacedBy),
+		Organism:         wire.Organism,
+		AccessionVersion: wire.AccessionVersion,
+	}
+	return nil
+}
+
 type eSummaryGeneResponse struct {
 	Result map[string]json.RawMessage `json:"result"`
 }
@@ -149,6 +194,42 @@ type eSummaryGeneDoc struct {
 		ScientificName string `json:"scientificname"`
 		TaxID          int    `json:"taxid"`
 	} `json:"organism"`
+}
+
+func (d *eSummaryGeneDoc) UnmarshalJSON(data []byte) error {
+	type wireDoc struct {
+		UID               jsoncompat.String `json:"uid"`
+		Name              string            `json:"name"`
+		Description       string            `json:"description"`
+		Chromosome        string            `json:"chromosome"`
+		MapLocation       string            `json:"maplocation"`
+		OtherAliases      string            `json:"otheraliases"`
+		OtherDesignations string            `json:"otherdesignations"`
+		Nomenclature      string            `json:"nomenclaturesymbol"`
+		Summary           string            `json:"summary"`
+		Organism          struct {
+			ScientificName string         `json:"scientificname"`
+			TaxID          jsoncompat.Int `json:"taxid"`
+		} `json:"organism"`
+	}
+	var wire wireDoc
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	*d = eSummaryGeneDoc{
+		UID:               string(wire.UID),
+		Name:              wire.Name,
+		Description:       wire.Description,
+		Chromosome:        wire.Chromosome,
+		MapLocation:       wire.MapLocation,
+		OtherAliases:      wire.OtherAliases,
+		OtherDesignations: wire.OtherDesignations,
+		Nomenclature:      wire.Nomenclature,
+		Summary:           wire.Summary,
+	}
+	d.Organism.ScientificName = wire.Organism.ScientificName
+	d.Organism.TaxID = int(wire.Organism.TaxID)
+	return nil
 }
 
 func NewClient(httpClient *http.Client) *Client {
@@ -428,12 +509,12 @@ func (c *Client) FetchGeneQuerySequence(ctx context.Context, species model.Speci
 
 type eSearchGenericResponse struct {
 	SearchResult struct {
-		Count            string          `json:"count"`
-		IDs              []string        `json:"idlist"`
-		QueryKey         string          `json:"querykey"`
-		WebEnv           string          `json:"webenv"`
-		TranslationStack json.RawMessage `json:"translationstack"`
-		QueryTranslation json.RawMessage `json:"querytranslation"`
+		Count            jsoncompat.String  `json:"count"`
+		IDs              jsoncompat.Strings `json:"idlist"`
+		QueryKey         jsoncompat.String  `json:"querykey"`
+		WebEnv           jsoncompat.String  `json:"webenv"`
+		TranslationStack json.RawMessage    `json:"translationstack"`
+		QueryTranslation json.RawMessage    `json:"querytranslation"`
 	} `json:"esearchresult"`
 }
 
@@ -655,8 +736,8 @@ func (c *Client) searchGenericIDs(ctx context.Context, spec SearchType, term str
 	if err := c.getJSON(ctx, "esearch.fcgi", values, &payload); err != nil {
 		return nil, "", "", 0, err
 	}
-	total, _ := strconv.Atoi(strings.TrimSpace(payload.SearchResult.Count))
-	return uniqueNonEmpty(payload.SearchResult.IDs), strings.TrimSpace(payload.SearchResult.WebEnv), strings.TrimSpace(payload.SearchResult.QueryKey), total, nil
+	total, _ := strconv.Atoi(strings.TrimSpace(string(payload.SearchResult.Count)))
+	return uniqueNonEmpty(payload.SearchResult.IDs), strings.TrimSpace(string(payload.SearchResult.WebEnv)), strings.TrimSpace(string(payload.SearchResult.QueryKey)), total, nil
 }
 
 func (c *Client) fetchGenericSummaryRows(ctx context.Context, spec SearchType, keyword string, ids []string, webEnv string, queryKey string, total int) ([]model.KeywordResultRow, error) {

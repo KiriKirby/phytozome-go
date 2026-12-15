@@ -1435,8 +1435,8 @@ func keywordRowsFromKeywordDocs(version model.SpeciesCandidate, docs []tairKeywo
 				"tair_keyword_category":       strings.Join(uniqueStrings(doc.KwCategory), "; "),
 				"tair_keyword_synonyms":       strings.Join(uniqueStrings(doc.Synonyms), "; "),
 				"tair_keyword_child_names":    strings.Join(uniqueStrings(doc.KwChildNames), "; "),
-				"tair_keyword_loci_count":     strconv.Itoa(doc.LociCount),
-				"tair_keyword_loci_count_all": strconv.Itoa(doc.LociCount + doc.LociCountChild),
+				"tair_keyword_loci_count":     strconv.Itoa(int(doc.LociCount)),
+				"tair_keyword_loci_count_all": strconv.Itoa(int(doc.LociCount + doc.LociCountChild)),
 			},
 		}
 		rows = append(rows, row)

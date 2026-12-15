@@ -3333,7 +3333,7 @@ func mainNCBISearchTypeCapabilities() []mainSearchTypeCapability {
 
 func mainBlastCapabilities() []mainCapability {
 	return []mainCapability{
-		{ID: "phytozome", Label: "Phytozome blast", Description: "BLAST against a selected Phytozome species", RequiresSpecies: true, ShowsSpecies: true, ShowsSymbolName: true},
+		{ID: "phytozome", Label: "Phytozome blast", Description: "Local BLAST+ against a selected Phytozome release", RequiresSpecies: true, ShowsSpecies: true, ShowsSymbolName: true, BlastPrograms: []string{"blastn", "blastx", "tblastn", "blastp"}},
 		{ID: "lemna", Label: "lemna blast", Description: "BLAST against lemna.org releases", RequiresSpecies: true, ShowsSpecies: true, ShowsSymbolName: true, BlastPrograms: []string{"blastn", "blastx", "tblastn", "blastp"}},
 		{ID: "tair", Label: "TAIR blast", Description: "BLAST against TAIR Arabidopsis releases", RequiresSpecies: true, ShowsSpecies: true, ShowsSymbolName: true, BlastPrograms: []string{"blastn", "blastx", "tblastn", "blastp"}},
 	}

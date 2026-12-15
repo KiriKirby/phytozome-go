@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/KiriKirby/phytozome-go/internal/jsoncompat"
 	"github.com/KiriKirby/phytozome-go/internal/model"
 	"github.com/KiriKirby/phytozome-go/internal/searchengine/phytozomekeyword"
 )
@@ -38,15 +39,15 @@ var (
 )
 
 type submitResponse struct {
-	Code    int    `json:"code"`
-	JobID   int    `json:"job_id"`
-	Message string `json:"message"`
+	Code    jsoncompat.Int    `json:"code"`
+	JobID   jsoncompat.String `json:"job_id"`
+	Message string            `json:"message"`
 }
 
 type resultsResponse struct {
-	Code    int    `json:"code"`
-	JobID   string `json:"job_id"`
-	Message string `json:"message"`
+	Code    jsoncompat.Int    `json:"code"`
+	JobID   jsoncompat.String `json:"job_id"`
+	Message string            `json:"message"`
 	Data    struct {
 		UserOptions string `json:"userOptions"`
 		Results     string `json:"results"`
@@ -127,6 +128,11 @@ type esSearchResponse struct {
 }
 
 func (c *Client) SubmitBlast(ctx context.Context, req model.BlastRequest) (model.BlastJob, error) {
+	// Phytozome now uses the same NCBI BLAST+ runtime as other local targets.
+	return c.submitPhytozomeLocalBlast(ctx, req)
+}
+
+func (c *Client) submitPhytozomeRemoteBlast(ctx context.Context, req model.BlastRequest) (model.BlastJob, error) {
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 
@@ -174,17 +180,32 @@ func (c *Client) SubmitBlast(ctx context.Context, req model.BlastRequest) (model
 	if err := json.Unmarshal(payload, &submitted); err != nil {
 		return model.BlastJob{}, fmt.Errorf("decode blast submit response: %w", err)
 	}
-	if submitted.Code != http.StatusCreated {
+	if int(submitted.Code) != http.StatusCreated {
 		return model.BlastJob{}, fmt.Errorf("submit blast: code %d message %s", submitted.Code, submitted.Message)
+	}
+	jobID := strings.TrimSpace(string(submitted.JobID))
+	if jobID == "" || jobID == "0" {
+		return model.BlastJob{}, fmt.Errorf("submit blast: response missing a valid job_id")
 	}
 
 	return model.BlastJob{
-		JobID:   strconv.Itoa(submitted.JobID),
+		JobID:   jobID,
 		Message: submitted.Message,
 	}, nil
 }
 
 func (c *Client) WaitForBlastResults(ctx context.Context, jobID string, pollInterval time.Duration, timeout time.Duration) (model.BlastResult, error) {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(jobID)), "local-phytozome-") {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return model.BlastResult{}, err
+			}
+		}
+		if result, ok := c.waitForLocalBlastResult(jobID); ok {
+			return result, nil
+		}
+		return model.BlastResult{}, fmt.Errorf("local Phytozome BLAST result %q is not available in this process", jobID)
+	}
 	if pollInterval <= 0 {
 		pollInterval = 3 * time.Second
 	}
@@ -240,13 +261,18 @@ func (c *Client) fetchBlastResult(ctx context.Context, jobID string) (model.Blas
 		return model.BlastResult{}, false, fmt.Errorf("decode blast results response: %w", err)
 	}
 
-	if results.Code == http.StatusAccepted {
+	code := int(results.Code)
+	responseJobID := strings.TrimSpace(string(results.JobID))
+	if responseJobID != "" && responseJobID != strings.TrimSpace(jobID) {
+		return model.BlastResult{}, false, fmt.Errorf("blast results: response job_id %q does not match requested job_id %q", responseJobID, jobID)
+	}
+	if code == http.StatusAccepted {
 		return model.BlastResult{JobID: jobID, Message: results.Message}, false, nil
 	}
-	if blastResultsPending(results.Code, results.Message) {
+	if blastResultsPending(code, results.Message) {
 		return model.BlastResult{JobID: jobID, Message: results.Message}, false, nil
 	}
-	if results.Code != http.StatusOK {
+	if code != http.StatusOK {
 		return model.BlastResult{}, false, fmt.Errorf("blast results: code %d message %s", results.Code, results.Message)
 	}
 
@@ -280,7 +306,16 @@ func blastResultsPending(code int, message string) bool {
 
 func parseBlastRows(rawXML string) ([]model.BlastResultRow, error) {
 	var output blastOutput
-	if err := xml.Unmarshal([]byte(rawXML), &output); err != nil {
+	decoder := xml.NewDecoder(strings.NewReader(rawXML))
+	decoder.CharsetReader = func(label string, input io.Reader) (io.Reader, error) {
+		// NCBI BLAST+ emits XML declarations with US-ASCII. Go's XML decoder
+		// requires an explicit charset hook even though ASCII is UTF-8's subset.
+		if strings.EqualFold(strings.TrimSpace(label), "US-ASCII") || strings.EqualFold(strings.TrimSpace(label), "ASCII") {
+			return input, nil
+		}
+		return nil, fmt.Errorf("unsupported BLAST XML charset %q", label)
+	}
+	if err := decoder.Decode(&output); err != nil {
 		return nil, fmt.Errorf("parse blast xml: %w", err)
 	}
 

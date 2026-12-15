@@ -12,11 +12,12 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/KiriKirby/phytozome-go/internal/jsoncompat"
 	phygoboost "github.com/KiriKirby/phytozome-go/internal/phygoboost"
 )
 
 type tairSearchResponse struct {
-	Total int             `json:"total"`
+	Total jsoncompat.Int  `json:"total"`
 	Docs  []tairSearchDoc `json:"docs"`
 }
 
@@ -42,25 +43,25 @@ type tairSearchDoc struct {
 }
 
 type tairKeywordSearchResponse struct {
-	Total int                    `json:"total"`
+	Total jsoncompat.Int         `json:"total"`
 	Docs  []tairKeywordSearchDoc `json:"docs"`
 }
 
 type tairKeywordSearchDoc struct {
-	ID              string   `json:"id"`
-	KwID            string   `json:"kwId"`
-	KwName          []string `json:"kwName"`
-	KwNameExact     string   `json:"kwNameExact"`
-	KwCategory      []string `json:"kwCategory"`
-	GOPOID          []string `json:"gopoId"`
-	Synonyms        []string `json:"synonyms"`
-	KwChildNames    []string `json:"kwChildNames"`
-	LociCount       int      `json:"lociCount"`
-	LociCountChild  int      `json:"lociCount_child"`
-	AnnotCount      int      `json:"annotCount"`
-	AnnotCountChild int      `json:"annotCount_child"`
-	PubCount        int      `json:"pubCount"`
-	PubCountChild   int      `json:"pubCount_child"`
+	ID              string         `json:"id"`
+	KwID            string         `json:"kwId"`
+	KwName          []string       `json:"kwName"`
+	KwNameExact     string         `json:"kwNameExact"`
+	KwCategory      []string       `json:"kwCategory"`
+	GOPOID          []string       `json:"gopoId"`
+	Synonyms        []string       `json:"synonyms"`
+	KwChildNames    []string       `json:"kwChildNames"`
+	LociCount       jsoncompat.Int `json:"lociCount"`
+	LociCountChild  jsoncompat.Int `json:"lociCount_child"`
+	AnnotCount      jsoncompat.Int `json:"annotCount"`
+	AnnotCountChild jsoncompat.Int `json:"annotCount_child"`
+	PubCount        jsoncompat.Int `json:"pubCount"`
+	PubCountChild   jsoncompat.Int `json:"pubCount_child"`
 }
 
 func (c *Client) postTAIRJSON(ctx context.Context, endpoint string, requestBody any, out any) error {

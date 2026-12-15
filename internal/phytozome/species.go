@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/KiriKirby/phytozome-go/internal/jsoncompat"
 	"github.com/KiriKirby/phytozome-go/internal/model"
 	phygoboost "github.com/KiriKirby/phytozome-go/internal/phygoboost"
 	"github.com/KiriKirby/phytozome-go/internal/searchengine/phytozomekeyword"
@@ -62,6 +63,7 @@ type Client struct {
 	speciesCandidatesCache []model.SpeciesCandidate
 	geneRecordCache        map[string]geneRecord
 	proteinSequenceCache   map[string]model.ProteinSequenceData
+	localBlastResults      map[string]model.BlastResult
 	keywordEngine          *phytozomekeyword.Engine
 	sf                     singleflight.Group
 }
@@ -74,6 +76,7 @@ func NewClient(httpClient *http.Client) *Client {
 		baseHTTP:             httpClient,
 		geneRecordCache:      make(map[string]geneRecord),
 		proteinSequenceCache: make(map[string]model.ProteinSequenceData),
+		localBlastResults:    make(map[string]model.BlastResult),
 	}
 	client.keywordEngine = phytozomekeyword.New(client)
 	return client
@@ -378,6 +381,29 @@ type targetRecord struct {
 	Name       string `json:"name"`
 	ProteomeID int    `json:"proteomeId"`
 	TaxID      string `json:"taxId"`
+}
+
+func (t *targetRecord) UnmarshalJSON(data []byte) error {
+	type targetRecordWire struct {
+		Attributes struct {
+			CommonName     string `json:"commonName"`
+			DisplayName    string `json:"displayName"`
+			DisplayVersion string `json:"displayVersion"`
+			JBrowseName    string `json:"jbrowseName"`
+		} `json:"attributes"`
+		Name       string            `json:"name"`
+		ProteomeID jsoncompat.Int    `json:"proteomeId"`
+		TaxID      jsoncompat.String `json:"taxId"`
+	}
+	var wire targetRecordWire
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	t.Attributes = wire.Attributes
+	t.Name = wire.Name
+	t.ProteomeID = int(wire.ProteomeID)
+	t.TaxID = string(wire.TaxID)
+	return nil
 }
 
 func (c *Client) fetchTargetRecords(ctx context.Context) (map[string]targetRecord, error) {

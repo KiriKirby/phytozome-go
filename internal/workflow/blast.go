@@ -34,6 +34,7 @@ import (
 	"github.com/KiriKirby/phytozome-go/internal/interpro"
 	"github.com/KiriKirby/phytozome-go/internal/labelname"
 	"github.com/KiriKirby/phytozome-go/internal/lemna"
+	"github.com/KiriKirby/phytozome-go/internal/localblast"
 	"github.com/KiriKirby/phytozome-go/internal/model"
 	"github.com/KiriKirby/phytozome-go/internal/motif"
 	"github.com/KiriKirby/phytozome-go/internal/ncbi"
@@ -1790,6 +1791,10 @@ func (w *BlastWizard) configureBlastRequest(ctx context.Context, selected model.
 		request.Program = "local:" + request.Program
 		w.setBlastProgramContext(blastProgramPathLabel(request.Program))
 		return request, nil
+	case *phytozome.Client:
+		request.Program = "local:" + strings.TrimPrefix(strings.TrimSpace(request.Program), "local:")
+		w.setBlastProgramContext(blastProgramPathLabel(request.Program))
+		return request, nil
 	default:
 		return request, nil
 	}
@@ -1797,7 +1802,7 @@ func (w *BlastWizard) configureBlastRequest(ctx context.Context, selected model.
 
 func (w *BlastWizard) configureBlastRequestBeforeInput(ctx context.Context, selected model.SpeciesCandidate) (blastRequestConfig, error) {
 	switch w.source.(type) {
-	case *lemna.Client, *tair.Client:
+	case *lemna.Client, *tair.Client, *phytozome.Client:
 	default:
 		w.setBlastProgramContext("")
 		return blastRequestConfig{}, nil
@@ -4037,7 +4042,15 @@ func (w *BlastWizard) executeConfiguredBlastBatchRuns(ctx context.Context, prepa
 			}
 		}
 		if len(prepared) <= 1 {
-			run, err := runOne(runCtx, 0, prepared[0])
+			queryCtx := runCtx
+			if isLocalBlastRequest(configuredRequest) {
+				threads := localBlastThreadsPerWorker(1, configuredRequest)
+				queryCtx = lemna.WithLocalBlastThreads(queryCtx, threads)
+				if _, ok := w.source.(*phytozome.Client); ok {
+					queryCtx = localblast.WithThreads(queryCtx, threads)
+				}
+			}
+			run, err := runOne(queryCtx, 0, prepared[0])
 			if err != nil {
 				return nil, err
 			}
@@ -4055,7 +4068,11 @@ func (w *BlastWizard) executeConfiguredBlastBatchRuns(ctx context.Context, prepa
 		workerCount := batchBlastWorkerCount(len(prepared), configuredRequest)
 		batchCtx := runCtx
 		if isLocalBlastRequest(configuredRequest) {
-			batchCtx = lemna.WithLocalBlastThreads(runCtx, localBlastThreadsPerWorker(workerCount, configuredRequest))
+			threads := localBlastThreadsPerWorker(workerCount, configuredRequest)
+			batchCtx = lemna.WithLocalBlastThreads(runCtx, threads)
+			if _, ok := w.source.(*phytozome.Client); ok {
+				batchCtx = localblast.WithThreads(batchCtx, threads)
+			}
 		} else if _, ok := w.source.(*lemna.Client); ok {
 			batchCtx = lemna.WithLocalBlastThreads(runCtx, localBlastThreadsPerWorker(workerCount, configuredRequest))
 		}

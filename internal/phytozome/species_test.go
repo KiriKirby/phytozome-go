@@ -9,6 +9,7 @@ package phytozome
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -16,6 +17,21 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestTargetRecordAcceptsNumericOrStringIdentifiers(t *testing.T) {
+	for _, payload := range []string{
+		`{"attributes":{"jbrowseName":"Athaliana_TAIR10"},"name":"Arabidopsis","proteomeId":447,"taxId":"3702"}`,
+		`{"attributes":{"jbrowseName":"Athaliana_TAIR10"},"name":"Arabidopsis","proteomeId":"447","taxId":3702}`,
+	} {
+		var target targetRecord
+		if err := json.Unmarshal([]byte(payload), &target); err != nil {
+			t.Fatalf("Unmarshal(%s): %v", payload, err)
+		}
+		if target.ProteomeID != 447 || target.TaxID != "3702" {
+			t.Fatalf("unexpected target: %#v", target)
+		}
+	}
+}
 
 type speciesRoundTripper func(*http.Request) (*http.Response, error)
 

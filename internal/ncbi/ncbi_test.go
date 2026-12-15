@@ -2,6 +2,7 @@ package ncbi
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,6 +15,45 @@ import (
 	"github.com/KiriKirby/phytozome-go/internal/model"
 	"github.com/KiriKirby/phytozome-go/internal/searchengine/ncbiprotein"
 )
+
+func TestNCBIWireScalarsAcceptStringAndNumericVariants(t *testing.T) {
+	var search eSearchGenericResponse
+	if err := json.Unmarshal([]byte(`{"esearchresult":{"count":2,"idlist":[101,"202"],"webenv":303,"querykey":"4","translationstack":{},"querytranslation":[]}}`), &search); err != nil {
+		t.Fatal(err)
+	}
+	if string(search.SearchResult.Count) != "2" || len(search.SearchResult.IDs) != 2 || search.SearchResult.IDs[0] != "101" || string(search.SearchResult.WebEnv) != "303" {
+		t.Fatalf("unexpected search response: %#v", search.SearchResult)
+	}
+
+	var protein eSummaryProteinDoc
+	if err := json.Unmarshal([]byte(`{"uid":101,"gi":"202","taxid":"3702","slen":"450","replacedby":303}`), &protein); err != nil {
+		t.Fatal(err)
+	}
+	if protein.UID != "101" || protein.GI != 202 || protein.TaxID != 3702 || protein.Length != 450 || protein.ReplacedBy != "303" {
+		t.Fatalf("unexpected protein summary: %#v", protein)
+	}
+
+	var gene eSummaryGeneDoc
+	if err := json.Unmarshal([]byte(`{"uid":101,"organism":{"scientificname":"Arabidopsis thaliana","taxid":"3702"}}`), &gene); err != nil {
+		t.Fatal(err)
+	}
+	if gene.UID != "101" || gene.Organism.TaxID != 3702 {
+		t.Fatalf("unexpected gene summary: %#v", gene)
+	}
+}
+
+func TestNCBIWireScalarsStillRejectObjectsAndBooleans(t *testing.T) {
+	for _, payload := range []string{
+		`{"uid":{},"taxid":3702}`,
+		`{"uid":"101","taxid":true}`,
+		`{"uid":"101","slen":[]}`,
+	} {
+		var protein eSummaryProteinDoc
+		if err := json.Unmarshal([]byte(payload), &protein); err == nil {
+			t.Fatalf("Unmarshal(%s) unexpectedly succeeded", payload)
+		}
+	}
+}
 
 func TestFetchTextCachedSplitsOversizedEFetchResponse(t *testing.T) {
 	requests := 0

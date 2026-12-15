@@ -1344,6 +1344,12 @@ func (w *BlastWizard) mainBlastRequestConfig(ctx context.Context, selected model
 		request.Program = "local:" + request.Program
 		w.setBlastProgramContext(blastProgramPathLabel(request.Program))
 		return blastRequestConfig{Request: request, Ready: true}, nil
+	case *phytozome.Client:
+		request := mainDefaultBlastRequest(selected)
+		applyBlastProgram(&request, program)
+		request.Program = "local:" + request.Program
+		w.setBlastProgramContext(blastProgramPathLabel(request.Program))
+		return blastRequestConfig{Request: request, Ready: true}, nil
 	default:
 		w.setBlastProgramContext("")
 		return blastRequestConfig{}, nil

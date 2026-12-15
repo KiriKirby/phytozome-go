@@ -9,15 +9,263 @@ package phytozome
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/KiriKirby/phytozome-go/internal/model"
 )
+
+func phytozomeJSONClient(payloads ...string) *Client {
+	index := 0
+	return NewClient(&http.Client{Transport: speciesRoundTripper(func(request *http.Request) (*http.Response, error) {
+		if index >= len(payloads) {
+			return nil, fmt.Errorf("unexpected request %s %s", request.Method, request.URL)
+		}
+		payload := payloads[index]
+		index++
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(payload)),
+			Request:    request,
+		}, nil
+	})})
+}
+
+func TestSubmitBlastAcceptsNumericOrStringWireScalars(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+		wantID  string
+	}{
+		{"numeric", `{"code":201,"job_id":12345,"message":"created"}`, "12345"},
+		{"strings", `{"code":"201","job_id":"abc-123","message":"created"}`, "abc-123"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			job, err := phytozomeJSONClient(test.payload).submitPhytozomeRemoteBlast(context.Background(), model.BlastRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if job.JobID != test.wantID {
+				t.Fatalf("job ID = %q, want %q", job.JobID, test.wantID)
+			}
+		})
+	}
+}
+
+func TestSubmitBlastRejectsMissingOrUnrelatedJobID(t *testing.T) {
+	for _, payload := range []string{
+		`{"code":201,"job_id":null,"message":"created"}`,
+		`{"code":201,"job_id":true,"message":"created"}`,
+		`{"code":201,"job_id":{},"message":"created"}`,
+	} {
+		if _, err := phytozomeJSONClient(payload).submitPhytozomeRemoteBlast(context.Background(), model.BlastRequest{}); err == nil {
+			t.Fatalf("SubmitBlast(%s) unexpectedly succeeded", payload)
+		}
+	}
+}
+
+// TestPhytozomeRemoteAndLocalBlastParity is an opt-in integration test because
+// it submits a live job and downloads a full Phytozome FASTA. Set
+// PHYTOZOME_BLAST_PARITY=1, PHYTOZOME_BLAST_PARITY_SPECIES (JBrowse name),
+// PHYTOZOME_BLAST_PARITY_PROTEOME (numeric proteome ID), and
+// PHYTOZOME_BLAST_PARITY_SEQUENCE to run it. The test intentionally fails on
+// any core result difference; local BLAST+ and Phytozome must be compared rather
+// than assumed equivalent.
+func TestPhytozomeRemoteAndLocalBlastParity(t *testing.T) {
+	if os.Getenv("PHYTOZOME_BLAST_PARITY") != "1" {
+		t.Skip("set PHYTOZOME_BLAST_PARITY=1 to run live remote/local comparison")
+	}
+	proteomeID, err := strconv.Atoi(strings.TrimSpace(os.Getenv("PHYTOZOME_BLAST_PARITY_PROTEOME")))
+	if err != nil || proteomeID < 1 {
+		t.Fatal("PHYTOZOME_BLAST_PARITY_PROTEOME must be a positive integer")
+	}
+	species := model.SpeciesCandidate{
+		ProteomeID:  proteomeID,
+		JBrowseName: strings.TrimSpace(os.Getenv("PHYTOZOME_BLAST_PARITY_SPECIES")),
+		GenomeLabel: strings.TrimSpace(os.Getenv("PHYTOZOME_BLAST_PARITY_SPECIES")),
+	}
+	sequence := strings.TrimSpace(os.Getenv("PHYTOZOME_BLAST_PARITY_SEQUENCE"))
+	if species.JBrowseName == "" || sequence == "" {
+		t.Fatal("PHYTOZOME_BLAST_PARITY_SPECIES and PHYTOZOME_BLAST_PARITY_SEQUENCE are required")
+	}
+	program := strings.ToUpper(strings.TrimSpace(os.Getenv("PHYTOZOME_BLAST_PARITY_PROGRAM")))
+	if program == "" {
+		program = "BLASTP"
+	}
+	targetType := "proteome"
+	if program == "BLASTN" || program == "TBLASTN" {
+		targetType = "genome"
+	}
+	filterQuery := true
+	if value := strings.TrimSpace(os.Getenv("PHYTOZOME_BLAST_PARITY_FILTER")); value != "" {
+		filterQuery, err = strconv.ParseBool(value)
+		if err != nil {
+			t.Fatalf("invalid PHYTOZOME_BLAST_PARITY_FILTER: %v", err)
+		}
+	}
+	request := model.BlastRequest{Species: species, Sequence: sequence, Program: program, TargetType: targetType, EValue: "-1", ComparisonMatrix: "BLOSUM62", WordLength: "default", AlignmentsToShow: 100, AllowGaps: true, FilterQuery: filterQuery}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	client := NewClient(nil)
+	remoteJob, err := client.submitPhytozomeRemoteBlast(ctx, request)
+	if err != nil {
+		t.Fatalf("remote Phytozome submission: %v", err)
+	}
+	remote, err := client.WaitForBlastResults(ctx, remoteJob.JobID, 3*time.Second, 15*time.Minute)
+	if err != nil {
+		t.Fatalf("remote Phytozome results: %v", err)
+	}
+	localJob, err := client.submitPhytozomeLocalBlast(ctx, request)
+	if err != nil {
+		t.Fatalf("local BLAST+ execution: %v", err)
+	}
+	local, err := client.WaitForBlastResults(ctx, localJob.JobID, time.Second, time.Minute)
+	if err != nil {
+		t.Fatalf("local BLAST+ results: %v", err)
+	}
+	if len(remote.Rows) != len(local.Rows) {
+		summary := func(rows []model.BlastResultRow) []string {
+			out := make([]string, len(rows))
+			for i, row := range rows {
+				out[i] = fmt.Sprintf("%s e=%s id=%.3f score=%.3f q=%d-%d s=%d-%d len=%d", row.Protein, row.EValue, row.PercentIdentity, row.Bitscore, row.QueryFrom, row.QueryTo, row.TargetFrom, row.TargetTo, row.AlignLength)
+			}
+			return out
+		}
+		t.Fatalf("hit row count differs: remote=%d local=%d; remote options=%s; remote rows=%v; local rows=%v", len(remote.Rows), len(local.Rows), remote.UserOptions, summary(remote.Rows), summary(local.Rows))
+	}
+	for i := range remote.Rows {
+		r, l := remote.Rows[i], local.Rows[i]
+		if r.Protein != l.Protein || r.EValue != l.EValue || r.Bitscore != l.Bitscore || r.PercentIdentity != l.PercentIdentity || r.QueryFrom != l.QueryFrom || r.QueryTo != l.QueryTo || r.TargetFrom != l.TargetFrom || r.TargetTo != l.TargetTo || r.AlignLength != l.AlignLength || r.Gaps != l.Gaps || r.Identical != l.Identical {
+			t.Fatalf("BLAST results differ at row %d: remote=%s e=%s identity=%.4f bitscore=%.4f q=%d-%d s=%d-%d length=%d gaps=%d identical=%d; local=%s e=%s identity=%.4f bitscore=%.4f q=%d-%d s=%d-%d length=%d gaps=%d identical=%d; database XML fields remote=%v local=%v", i+1, r.Protein, r.EValue, r.PercentIdentity, r.Bitscore, r.QueryFrom, r.QueryTo, r.TargetFrom, r.TargetTo, r.AlignLength, r.Gaps, r.Identical, l.Protein, l.EValue, l.PercentIdentity, l.Bitscore, l.QueryFrom, l.QueryTo, l.TargetFrom, l.TargetTo, l.AlignLength, l.Gaps, l.Identical, blastXMLDatabaseFields(remote.RawXML), blastXMLDatabaseFields(local.RawXML))
+		}
+	}
+}
+
+func blastXMLDatabaseFields(raw string) map[string]string {
+	fields := map[string]string{}
+	for _, tag := range []string{"BlastOutput_db-len", "BlastOutput_db-num"} {
+		open, close := "<"+tag+">", "</"+tag+">"
+		start := strings.Index(raw, open)
+		if start < 0 {
+			continue
+		}
+		start += len(open)
+		end := strings.Index(raw[start:], close)
+		if end >= 0 {
+			fields[tag] = raw[start : start+end]
+		}
+	}
+	return fields
+}
+
+func TestPhytozomeLocalNucleotideFileSelectionFollowsTargetType(t *testing.T) {
+	cases := []struct {
+		name, program, target string
+		want                  bool
+	}{
+		{"assembly.fa.gz", "blastn", "genome", true},
+		{"genes.cds.fa.gz", "blastn", "genome", false},
+		{"genes.transcripts.fa.gz", "tblastn", "genome", false},
+		{"genes.cds.fa.gz", "tblastn", "genome", false},
+		{"genes.cds.fa.gz", "tblastn", "cds", true},
+		{"genes.transcripts.fa.gz", "blastn", "transcript", true},
+		{"genes.protein.fa.gz", "blastn", "genome", false},
+	}
+	for _, test := range cases {
+		if got := phytozomeNucleotideFile(test.name, test.program, test.target); got != test.want {
+			t.Errorf("phytozomeNucleotideFile(%q, %q, %q) = %v; want %v", test.name, test.program, test.target, got, test.want)
+		}
+	}
+}
+
+func TestPhytozomeFASTASelectionMatchesProteomeAndRequestedGenome(t *testing.T) {
+	if got := phytozomeFASTAURLScore("https://example.test/Athaliana_447.protein.fa.gz", "blastp", "proteome"); got <= phytozomeFASTAURLScore("https://example.test/Athaliana_447.protein_primaryTranscriptOnly.fa.gz", "blastp", "proteome") {
+		t.Fatalf("complete protein FASTA should be preferred (score %d)", got)
+	}
+	if got := phytozomeFASTAURLScore("https://example.test/Athaliana_447.fa.gz", "tblastn", "genome"); got <= phytozomeFASTAURLScore("https://example.test/Athaliana_447.cds.fa.gz", "tblastn", "genome") {
+		t.Fatalf("genome FASTA should be preferred for genome-target searches (score %d)", got)
+	}
+}
+
+func TestPhytozomeLocalEValueUsesRemoteDefault(t *testing.T) {
+	for _, test := range []struct{ input, want string }{
+		{"-1", "0.1"}, {"", "0.1"}, {"1e-5", "1e-5"}, {"10", "10"},
+	} {
+		if got := phytozomeLocalEValue(test.input); got != test.want {
+			t.Errorf("phytozomeLocalEValue(%q) = %q; want %q", test.input, got, test.want)
+		}
+	}
+}
+
+func TestPhytozomeLocalWordLengthMatchesRemoteDefault(t *testing.T) {
+	for _, test := range []struct{ input, program, want string }{
+		{"default", "blastn", "7"}, {"0", "blastn", "7"}, {"", "blastp", ""}, {"11", "blastn", "11"},
+	} {
+		if got := phytozomeLocalWordLength(test.input, test.program); got != test.want {
+			t.Errorf("phytozomeLocalWordLength(%q, %q) = %q; want %q", test.input, test.program, got, test.want)
+		}
+	}
+}
+
+func TestNormalizePhytozomeGenomeHitIDMatchesRemoteConvention(t *testing.T) {
+	row := normalizePhytozomeGenomeHitID(model.BlastResultRow{TargetID: 447, Protein: "ChrC", SubjectID: "ChrC", SequenceID: "ChrC", TranscriptID: "ChrC"})
+	for name, got := range map[string]string{"protein": row.Protein, "subject": row.SubjectID, "sequence": row.SequenceID, "transcript": row.TranscriptID} {
+		if got != "ChrC_447" {
+			t.Errorf("%s ID = %q; want ChrC_447", name, got)
+		}
+	}
+	unchanged := normalizePhytozomeGenomeHitID(model.BlastResultRow{TargetID: 447, Protein: "ChrC_447"})
+	if unchanged.Protein != "ChrC_447" {
+		t.Fatalf("already normalized ID changed to %q", unchanged.Protein)
+	}
+}
+
+func TestPhytozomeFASTAURLResolutionLive(t *testing.T) {
+	if os.Getenv("PHYTOZOME_FASTA_RESOLUTION_LIVE") != "1" {
+		t.Skip("set PHYTOZOME_FASTA_RESOLUTION_LIVE=1 to check the live public Phytozome bundle")
+	}
+	client := NewClient(nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	got, err := client.phytozomeBlastFASTAURL(ctx, model.SpeciesCandidate{ProteomeID: 447, JBrowseName: "Athaliana_447", GenomeLabel: "Arabidopsis thaliana Araport11"}, "blastp", "proteome")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(got, "/Athaliana_447_Araport11.protein_primaryTranscriptOnly.fa.gz") {
+		t.Fatalf("resolved Phytozome FASTA URL %q does not match the selected release primary protein set", got)
+	}
+}
+
+func TestWaitForBlastResultsAcceptsJobIDAndCodeScalarVariants(t *testing.T) {
+	client := phytozomeJSONClient(
+		`{"code":202,"job_id":12345,"message":"pending","data":{}}`,
+		`{"code":"200","job_id":"12345","message":"done","data":{"userOptions":"{}","results":"<BlastOutput></BlastOutput>","hash":"hash","zuid":"zuid"}}`,
+	)
+	result, err := client.WaitForBlastResults(context.Background(), "12345", time.Millisecond, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.JobID != "12345" || result.Hash != "hash" || result.ZUID != "zuid" {
+		t.Fatalf("unexpected result: %#v", result)
+	}
+}
+
+func TestFetchBlastResultRejectsMismatchedJobID(t *testing.T) {
+	client := phytozomeJSONClient(`{"code":200,"job_id":54321,"message":"done","data":{"results":"<BlastOutput></BlastOutput>"}}`)
+	if _, _, err := client.fetchBlastResult(context.Background(), "12345"); err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Fatalf("mismatched job ID error = %v", err)
+	}
+}
 
 func TestSpecificIdentifierVariants(t *testing.T) {
 	got := specificIdentifierVariants("At2g37040")

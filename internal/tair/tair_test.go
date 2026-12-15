@@ -2,6 +2,7 @@ package tair
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,16 @@ import (
 
 	"github.com/KiriKirby/phytozome-go/internal/model"
 )
+
+func TestTAIRNumericWireFieldsAcceptStringVariants(t *testing.T) {
+	var response tairKeywordSearchResponse
+	if err := json.Unmarshal([]byte(`{"total":"2","docs":[{"lociCount":"3","lociCount_child":4,"annotCount":"5","pubCount":6}]}`), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Total != 2 || len(response.Docs) != 1 || response.Docs[0].LociCount != 3 || response.Docs[0].LociCountChild != 4 || response.Docs[0].AnnotCount != 5 || response.Docs[0].PubCount != 6 {
+		t.Fatalf("unexpected TAIR response: %#v", response)
+	}
+}
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
