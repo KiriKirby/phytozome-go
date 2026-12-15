@@ -7,6 +7,9 @@
 
 <body bgcolor="#FFFFFF">
 
+<p>Local Phytozome BLAST+ and API compatibility</p>
+<p>Phytozome BLAST now runs locally against the selected public release with NCBI BLAST+ and cached FASTA/databases. Added strict live remote/local parity coverage, resilient third-party numeric/string JSON decoding across Phytozome, NCBI, TAIR, and InterPro, and refreshed BLAST documentation. Verified exact core-result parity for BLASTP, BLASTX, and TBLASTN on Arabidopsis Araport11; BLASTN remains covered by a strict diagnostic because the remote service uses additional scoring/algorithm behavior that differs from current standalone BLAST+.</p>
+<p>&nbsp;</p>
 <p>Fix Family BLAST controls and loading feedback</p>
 <p>- Prevent Family BLAST from freezing when Merge all or dependent controls change.</p>
 <p>- Keep disabled options grey and read-only without changing their stored values.</p>
