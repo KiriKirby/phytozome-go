@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -2397,6 +2398,22 @@ type ExportSettingsResult struct {
 	UsePhgoHeader         bool
 	PrependOnlyFirstQuery bool
 	Nav                   NavAction
+}
+
+type BlastParametersPage struct {
+	Breadcrumb  string
+	Path        []string
+	Title       string
+	Message     string
+	Programs    []string
+	Initial     model.BlastRequest
+	AllowBack   bool
+	ConfirmText string
+}
+
+type BlastParametersResult struct {
+	Request model.BlastRequest
+	Nav     NavAction
 }
 
 type ExternalReferencePage struct {
@@ -8089,6 +8106,297 @@ func runSnapshotExportSettingsModal(app *tview.Application, page ExportSettingsP
 	})
 	if err := runApp(app); err != nil {
 		return ExportSettingsResult{}, err
+	}
+	return result, nil
+}
+
+func RunBlastParametersModal(page BlastParametersPage) (BlastParametersResult, error) {
+	app := newApp()
+	result := BlastParametersResult{Request: page.Initial}
+	request := page.Initial
+	programs := make([]string, 0, len(page.Programs))
+	seenPrograms := make(map[string]struct{}, len(page.Programs))
+	for _, program := range page.Programs {
+		program = strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(program), "local:"))
+		if program == "" {
+			continue
+		}
+		if _, exists := seenPrograms[program]; exists {
+			continue
+		}
+		seenPrograms[program] = struct{}{}
+		programs = append(programs, program)
+	}
+	if len(programs) == 0 {
+		programs = []string{"BLASTN", "BLASTX", "TBLASTN", "BLASTP"}
+	}
+	selectedProgram := strings.ToUpper(strings.TrimPrefix(strings.TrimSpace(request.Program), "local:"))
+	programIndex := 0
+	for index, program := range programs {
+		if program == selectedProgram {
+			programIndex = index
+			break
+		}
+	}
+	selectedProgram = programs[programIndex]
+
+	matrices := []string{"BLOSUM62", "BLOSUM45", "BLOSUM50", "BLOSUM80", "BLOSUM90", "PAM30", "PAM70", "PAM250"}
+	selectedMatrix := strings.ToUpper(strings.TrimSpace(request.ComparisonMatrix))
+	if selectedMatrix == "" || strings.EqualFold(selectedMatrix, "default") {
+		selectedMatrix = "BLOSUM62"
+	}
+	matrixIndex := 0
+	for index, matrix := range matrices {
+		if matrix == selectedMatrix {
+			matrixIndex = index
+			break
+		}
+	}
+	selectedMatrix = matrices[matrixIndex]
+
+	programDropDown := tview.NewDropDown().SetLabel("Program ")
+	programDropDown.SetOptions(programs, nil)
+	programDropDown.SetCurrentOption(programIndex)
+	programDropDown.SetSelectedFunc(func(text string, _ int) { selectedProgram = text })
+	programDropDown.SetFieldBackgroundColor(colorPanel)
+	programDropDown.SetFieldTextColor(tview.Styles.PrimaryTextColor)
+	programDropDown.SetLabelColor(tview.Styles.PrimaryTextColor)
+
+	eValueInput := tview.NewInputField().SetLabel("E-value threshold ").SetText(firstNonEmptyText(strings.TrimSpace(request.EValue), "0.1")).SetFieldWidth(18)
+	wordSizeInput := tview.NewInputField().SetLabel("Word size ").SetText(firstNonEmptyText(strings.TrimSpace(request.WordLength), "default")).SetFieldWidth(12)
+	matrixDropDown := tview.NewDropDown().SetLabel("Protein matrix ")
+	matrixDropDown.SetOptions(matrices, nil)
+	matrixDropDown.SetCurrentOption(matrixIndex)
+	matrixDropDown.SetSelectedFunc(func(text string, _ int) { selectedMatrix = text })
+	matrixDropDown.SetFieldBackgroundColor(colorPanel)
+	matrixDropDown.SetFieldTextColor(tview.Styles.PrimaryTextColor)
+	matrixDropDown.SetLabelColor(tview.Styles.PrimaryTextColor)
+	maximumInput := tview.NewInputField().SetLabel("Maximum target sequences ").SetText(strconv.Itoa(maxInt(1, request.AlignmentsToShow))).SetFieldWidth(10)
+	for _, input := range []*tview.InputField{eValueInput, wordSizeInput, maximumInput} {
+		input.SetFieldTextColor(tview.Styles.PrimaryTextColor)
+		input.SetLabelColor(tview.Styles.PrimaryTextColor)
+	}
+	allowGaps := request.AllowGaps
+	filterQuery := request.FilterQuery
+	gapsBox := newCheckboxModule("Allow gapped alignments", func() bool { return allowGaps }, func() { allowGaps = !allowGaps })
+	filterBox := newCheckboxModule("Filter low-complexity query regions", func() bool { return filterQuery }, func() { filterQuery = !filterQuery })
+	gapsBox.SetBorder(false)
+	filterBox.SetBorder(false)
+
+	searchModule := newButtonFlex()
+	searchModule.SetBorder(true)
+	searchModule.SetTitle(" Search mode ")
+	searchModule.SetTitleAlign(tview.AlignCenter)
+	searchModule.AddItem(programDropDown, 1, 0, true)
+	searchModule.AddItem(textBlock("Choose the query/target translation mode. The target type follows the program automatically."), 2, 0, false)
+	attachFocusBorder(searchModule.Box)
+
+	sensitivityModule := newButtonFlex()
+	sensitivityModule.SetBorder(true)
+	sensitivityModule.SetTitle(" Sensitivity ")
+	sensitivityModule.SetTitleAlign(tview.AlignCenter)
+	sensitivityModule.AddItem(eValueInput, 1, 0, true)
+	sensitivityModule.AddItem(wordSizeInput, 1, 0, false)
+	sensitivityModule.AddItem(matrixDropDown, 1, 0, false)
+	sensitivityModule.AddItem(textBlock("Defaults match Phytozome: E-value 0.1; BLASTN word size 7; protein programs use their native default word size and BLOSUM62."), 3, 0, false)
+	attachFocusBorder(sensitivityModule.Box)
+
+	resultsModule := newButtonFlex()
+	resultsModule.SetBorder(true)
+	resultsModule.SetTitle(" Results and filtering ")
+	resultsModule.SetTitleAlign(tview.AlignCenter)
+	resultsModule.AddItem(maximumInput, 1, 0, true)
+	resultsModule.AddItem(gapsBox, 1, 0, false)
+	resultsModule.AddItem(filterBox, 1, 0, false)
+	resultsModule.AddItem(textBlock("The maximum limits reported targets. Filtering uses DUST for BLASTN and SEG for protein-query comparisons."), 2, 0, false)
+	attachFocusBorder(resultsModule.Box)
+
+	validation := tview.NewTextView().SetDynamicColors(true).SetTextColor(colorSelectionOff)
+	validation.SetTextAlign(tview.AlignLeft)
+	groups := [][]tview.Primitive{{programDropDown}, {eValueInput, wordSizeInput, matrixDropDown}, {maximumInput, gapsBox, filterBox}}
+	modules := []*buttonFlex{searchModule, sensitivityModule, resultsModule}
+	groupIndex := 0
+	controlIndexes := []int{0, 0, 0}
+	setFocus := func() {}
+	setFocus = func() {
+		for index, module := range modules {
+			setFocusBorder(module.Box, index == groupIndex)
+		}
+		controls := groups[groupIndex]
+		controlIndex := controlIndexes[groupIndex]
+		if controlIndex < 0 || controlIndex >= len(controls) {
+			controlIndex = 0
+			controlIndexes[groupIndex] = 0
+		}
+		app.SetFocus(controls[controlIndex])
+	}
+	syncFocus := func() {
+		current := app.GetFocus()
+		for gi, controls := range groups {
+			for ci, control := range controls {
+				if current == control {
+					groupIndex = gi
+					controlIndexes[gi] = ci
+					return
+				}
+			}
+		}
+	}
+	moveGroup := func(delta int) {
+		groupIndex += delta
+		if groupIndex < 0 {
+			groupIndex = len(groups) - 1
+		}
+		if groupIndex >= len(groups) {
+			groupIndex = 0
+		}
+		setFocus()
+	}
+	moveControl := func(delta int) {
+		controls := groups[groupIndex]
+		controlIndexes[groupIndex] += delta
+		if controlIndexes[groupIndex] < 0 {
+			controlIndexes[groupIndex] = len(controls) - 1
+		}
+		if controlIndexes[groupIndex] >= len(controls) {
+			controlIndexes[groupIndex] = 0
+		}
+		setFocus()
+	}
+	currentDropDown := func() *tview.DropDown {
+		control := groups[groupIndex][controlIndexes[groupIndex]]
+		dropDown, _ := control.(*tview.DropDown)
+		return dropDown
+	}
+	showHelp := func() { _ = openOnlineHelp(helpTopicBlastParameters) }
+	closeWithNav := func(nav NavAction) { result.Nav = nav; app.Stop() }
+	confirm := func() {
+		eValue := strings.TrimSpace(eValueInput.GetText())
+		parsedEValue, err := strconv.ParseFloat(eValue, 64)
+		if err != nil || parsedEValue <= 0 || math.IsInf(parsedEValue, 0) || math.IsNaN(parsedEValue) {
+			validation.SetText("E-value must be a finite number greater than zero.")
+			groupIndex, controlIndexes[1] = 1, 0
+			setFocus()
+			return
+		}
+		wordSize := strings.TrimSpace(wordSizeInput.GetText())
+		if wordSize == "" {
+			wordSize = "default"
+		}
+		if !strings.EqualFold(wordSize, "default") && wordSize != "0" {
+			parsed, parseErr := strconv.Atoi(wordSize)
+			if parseErr != nil || parsed <= 0 {
+				validation.SetText("Word size must be 'default' or a positive whole number.")
+				groupIndex, controlIndexes[1] = 1, 1
+				setFocus()
+				return
+			}
+		}
+		maximum, err := strconv.Atoi(strings.TrimSpace(maximumInput.GetText()))
+		if err != nil || maximum <= 0 {
+			validation.SetText("Maximum target sequences must be a positive whole number.")
+			groupIndex, controlIndexes[2] = 2, 0
+			setFocus()
+			return
+		}
+		request.Program = selectedProgram
+		request.EValue = eValue
+		request.WordLength = wordSize
+		request.ComparisonMatrix = selectedMatrix
+		request.AlignmentsToShow = maximum
+		request.AllowGaps = allowGaps
+		request.FilterQuery = filterQuery
+		result.Request = request
+		app.Stop()
+	}
+
+	modalBody := newButtonFlex()
+	modalBody.SetBorder(true)
+	modalBody.SetTitle(" " + trimColon(firstNonEmptyText(page.Title, "BLAST parameters")) + " ")
+	modalBody.SetTitleAlign(tview.AlignCenter)
+	setFocusBorder(modalBody.Box, true)
+	attachFocusBorder(modalBody.Box)
+	if strings.TrimSpace(page.Message) != "" {
+		modalBody.AddItem(textBlock(page.Message), 3, 0, false)
+	}
+	modalBody.AddItem(searchModule, 5, 0, true)
+	modalBody.AddItem(sensitivityModule, 8, 0, true)
+	modalBody.AddItem(resultsModule, 7, 0, true)
+	modalBody.AddItem(validation, 1, 0, false)
+	addButtonRow(modalBody, closeOnlyModalButtons([]buttonSpec{{Label: ButtonHelp, Shortcut: ShortcutHelp, Action: showHelp, Visible: true}}, true, firstNonEmptyText(page.ConfirmText, ButtonRunBLAST), "Enter", func() { closeWithNav(NavBack) }, confirm))
+	addHints(modalBody, []string{"Tab sections | Up/Down controls | Left/Right edit | Space open/toggle/select | Enter next/run | Esc closes a menu | F1 help"})
+	height := modalHeightForContent(2+3+5+8+7+1+1+2, 29, 36)
+	setPageRoot(app, infoModalRoot(modalFramePage(page.Breadcrumb, page.Path, page.Title), modalBody, 112, height))
+	setFocus()
+	installInputCapture(app, func(event *tcell.EventKey) *tcell.EventKey {
+		if event == nil {
+			return nil
+		}
+		syncFocus()
+		dropDown := currentDropDown()
+		if shortcutMatchesEvent(ShortcutHelp, event) {
+			showHelp()
+			return nil
+		}
+		if dropDown != nil && dropDown.IsOpen() {
+			switch event.Key() {
+			case tcell.KeyEscape, tcell.KeyUp, tcell.KeyDown:
+				deliverDropDownKey(dropDown, event, app)
+				return nil
+			case tcell.KeyRune:
+				if event.Rune() == ' ' {
+					deliverDropDownKey(dropDown, tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), app)
+					return nil
+				}
+			}
+			deliverDropDownKey(dropDown, event, app)
+			return nil
+		}
+		if input, ok := groups[groupIndex][controlIndexes[groupIndex]].(*tview.InputField); ok && event.Key() != tcell.KeyUp && event.Key() != tcell.KeyDown && event.Key() != tcell.KeyTab && event.Key() != tcell.KeyBacktab && event.Key() != tcell.KeyEnter && inputFieldEditKey(event) {
+			deliverInputFieldKey(input, event, app)
+			return nil
+		}
+		switch event.Key() {
+		case tcell.KeyEscape:
+			if page.AllowBack {
+				closeWithNav(NavBack)
+			}
+			return nil
+		case tcell.KeyTab:
+			moveGroup(1)
+			return nil
+		case tcell.KeyBacktab:
+			moveGroup(-1)
+			return nil
+		case tcell.KeyUp:
+			moveControl(-1)
+			return nil
+		case tcell.KeyDown:
+			moveControl(1)
+			return nil
+		case tcell.KeyEnter:
+			if groupIndex < len(groups)-1 {
+				moveGroup(1)
+			} else {
+				confirm()
+			}
+			return nil
+		case tcell.KeyRune:
+			if event.Rune() == ' ' {
+				if dropDown != nil {
+					deliverDropDownKey(dropDown, tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), app)
+					return nil
+				}
+				if box, ok := groups[groupIndex][controlIndexes[groupIndex]].(*checkboxModule); ok {
+					box.toggleChecked()
+					return nil
+				}
+			}
+		}
+		return nil
+	})
+	if err := runApp(app); err != nil {
+		return BlastParametersResult{}, err
 	}
 	return result, nil
 }

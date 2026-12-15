@@ -61,6 +61,7 @@ type Client struct {
 
 	mu                     sync.RWMutex
 	speciesCandidatesCache []model.SpeciesCandidate
+	targetRecordsCache     map[string]targetRecord
 	geneRecordCache        map[string]geneRecord
 	proteinSequenceCache   map[string]model.ProteinSequenceData
 	localBlastResults      map[string]model.BlastResult
@@ -77,6 +78,7 @@ func NewClient(httpClient *http.Client) *Client {
 		geneRecordCache:      make(map[string]geneRecord),
 		proteinSequenceCache: make(map[string]model.ProteinSequenceData),
 		localBlastResults:    make(map[string]model.BlastResult),
+		targetRecordsCache:   make(map[string]targetRecord),
 	}
 	client.keywordEngine = phytozomekeyword.New(client)
 	return client
@@ -145,6 +147,7 @@ func (c *Client) FetchSpeciesCandidates(ctx context.Context) ([]model.SpeciesCan
 
 			c.mu.Lock()
 			c.speciesCandidatesCache = append([]model.SpeciesCandidate(nil), candidates...)
+			c.targetRecordsCache = cloneTargetRecords(results[0].targets)
 			c.mu.Unlock()
 
 			return append([]model.SpeciesCandidate(nil), candidates...), nil
@@ -378,9 +381,10 @@ type targetRecord struct {
 		DisplayVersion string `json:"displayVersion"`
 		JBrowseName    string `json:"jbrowseName"`
 	} `json:"attributes"`
-	Name       string `json:"name"`
-	ProteomeID int    `json:"proteomeId"`
-	TaxID      string `json:"taxId"`
+	Name         string `json:"name"`
+	ProteomeID   int    `json:"proteomeId"`
+	TaxID        string `json:"taxId"`
+	BundleFolder string `json:"-"`
 }
 
 func (t *targetRecord) UnmarshalJSON(data []byte) error {
@@ -390,6 +394,7 @@ func (t *targetRecord) UnmarshalJSON(data []byte) error {
 			DisplayName    string `json:"displayName"`
 			DisplayVersion string `json:"displayVersion"`
 			JBrowseName    string `json:"jbrowseName"`
+			ShortName      string `json:"shortName"`
 		} `json:"attributes"`
 		Name       string            `json:"name"`
 		ProteomeID jsoncompat.Int    `json:"proteomeId"`
@@ -399,11 +404,26 @@ func (t *targetRecord) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return err
 	}
-	t.Attributes = wire.Attributes
+	t.Attributes.CommonName = wire.Attributes.CommonName
+	t.Attributes.DisplayName = wire.Attributes.DisplayName
+	t.Attributes.DisplayVersion = wire.Attributes.DisplayVersion
+	t.Attributes.JBrowseName = wire.Attributes.JBrowseName
 	t.Name = wire.Name
 	t.ProteomeID = int(wire.ProteomeID)
 	t.TaxID = string(wire.TaxID)
+	t.BundleFolder = strings.TrimSpace(wire.Attributes.ShortName)
 	return nil
+}
+
+func cloneTargetRecords(records map[string]targetRecord) map[string]targetRecord {
+	if len(records) == 0 {
+		return nil
+	}
+	cloned := make(map[string]targetRecord, len(records))
+	for key, record := range records {
+		cloned[key] = record
+	}
+	return cloned
 }
 
 func (c *Client) fetchTargetRecords(ctx context.Context) (map[string]targetRecord, error) {
@@ -653,6 +673,7 @@ func downloadTargetRecord(entry downloadCatalogEntry, proteome downloadProteome)
 	record.Name = entry.Name
 	record.ProteomeID = proteome.ID
 	record.Attributes.JBrowseName = fmt.Sprintf("%s_%d", entry.Folder, proteome.ID)
+	record.BundleFolder = entry.Folder
 	record.Attributes.DisplayName = entry.Name
 	record.Attributes.DisplayVersion = entry.Annotation
 	return record

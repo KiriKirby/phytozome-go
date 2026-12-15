@@ -4,6 +4,7 @@ F1 and Help buttons open the Documentation Center. Keep this table synchronized 
 
 | Program location | Topic key | Documentation URL | Generator page |
 |---|---|---|---|
+| BLAST → Parameters | `blast-parameters` | `https://kirikirby.github.io/phytozome-go/dc/blast-parameters.html` | BLAST Parameters |
 | BLAST → External references → InterPro | `external-references` | `https://kirikirby.github.io/phytozome-go/dc/blast-analysis-controls.html` | External References, Family BLAST, and Filtering |
 | BLAST → External references → PHgo Motif Checker | `motif-checker` | `https://kirikirby.github.io/phytozome-go/dc/motif-checker.html` | PHgo Motif Checker |
 | BLAST → Family BLAST | `family-blast` | `https://kirikirby.github.io/phytozome-go/dc/family-merger.html` | Family Merger |

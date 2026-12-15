@@ -1103,6 +1103,25 @@ func (p *Prompter) ChooseBlastProgram(programs []string) (string, error) {
 
 }
 
+func (p *Prompter) ConfigureBlastParameters(initial model.BlastRequest, programs []string) (model.BlastRequest, error) {
+	result, err := tui.RunBlastParametersModal(tui.BlastParametersPage{
+		Path:        p.tuiPath("BLAST", "Parameters"),
+		Title:       p.t("BLAST parameters"),
+		Message:     p.t("Review the local BLAST+ program, sensitivity, result limit, and query filtering before the search starts."),
+		Programs:    programs,
+		Initial:     initial,
+		AllowBack:   true,
+		ConfirmText: tui.ButtonRunBLAST,
+	})
+	if err != nil {
+		return model.BlastRequest{}, err
+	}
+	if navErr := tuiNavError(result.Nav, ErrBackToQueryInput); navErr != nil {
+		return model.BlastRequest{}, navErr
+	}
+	return result.Request, nil
+}
+
 func blastProgramDescription(program string) string {
 	switch strings.ToLower(strings.TrimSpace(program)) {
 	case "blastn":

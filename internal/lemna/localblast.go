@@ -1131,13 +1131,11 @@ func runBlastAndParse(ctx context.Context, prog string, dbPrefix string, fastaIn
 	if threads := localBlastThreads(ctx); threads > 1 {
 		args = append(args, "-num_threads", strconv.Itoa(threads))
 	}
-	if n := strings.TrimSpace(req.EValue); n != "" && n != "-1" {
+	if n := model.LocalBlastEValue(req.EValue); n != "" {
 		args = append(args, "-evalue", n)
 	}
-	if req.AlignmentsToShow > 0 {
-		args = append(args, "-max_target_seqs", strconv.Itoa(req.AlignmentsToShow))
-	}
-	if wordSize := normalizedLocalBlastWordSize(req.WordLength); wordSize != "" {
+	args = append(args, "-max_target_seqs", strconv.Itoa(model.LocalBlastMaxTargets(req.AlignmentsToShow)))
+	if wordSize := normalizedLocalBlastWordSize(req.WordLength, prog); wordSize != "" {
 		args = append(args, "-word_size", wordSize)
 	}
 	if !req.AllowGaps {
@@ -1347,15 +1345,12 @@ func safeQueryID(value string) string {
 	return id
 }
 
-func normalizedLocalBlastWordSize(wordLength string) string {
-	wordLength = strings.TrimSpace(wordLength)
-	if wordLength == "" || strings.EqualFold(wordLength, "default") {
-		return ""
+func normalizedLocalBlastWordSize(wordLength string, program ...string) string {
+	selectedProgram := ""
+	if len(program) > 0 {
+		selectedProgram = program[0]
 	}
-	if _, err := strconv.Atoi(wordLength); err != nil {
-		return ""
-	}
-	return wordLength
+	return model.LocalBlastWordLength(wordLength, selectedProgram)
 }
 
 func normalizedLocalBlastMatrix(matrix string, prog string) string {

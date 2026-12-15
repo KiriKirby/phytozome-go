@@ -1756,73 +1756,58 @@ func (w *BlastWizard) rewindModeToInput(mode QueryMode) {
 
 func (w *BlastWizard) configureBlastRequest(ctx context.Context, selected model.SpeciesCandidate, baseRequest model.BlastRequest) (model.BlastRequest, error) {
 	request := baseRequest
+	var programs []string
+	var lemnaCapability *lemna.BlastCapability
 	switch src := w.source.(type) {
 	case *lemna.Client:
 		cap, err := w.detectLemnaBlastCapabilities(ctx, src, selected, "Preparing BLAST program selection")
 		if err != nil {
 			return model.BlastRequest{}, err
 		}
-		progs := availableBlastProgramsFromCapability(cap)
-		if len(progs) == 0 {
+		programs = availableBlastProgramsFromCapability(cap)
+		if len(programs) == 0 {
 			return model.BlastRequest{}, fmt.Errorf("no BLAST programs are available for %s based on detected lemna.org capabilities", selected.DisplayLabel())
 		}
-		chosenProg, err := w.prompt.ChooseBlastProgram(progs)
-		if err != nil {
-			return model.BlastRequest{}, err
-		}
-
-		applyBlastProgram(&request, chosenProg)
-		execChoice, err := w.chooseLemnaBlastExecution(cap, selected, chosenProg)
-		if err != nil {
-			return model.BlastRequest{}, err
+		lemnaCapability = &cap
+	case *tair.Client:
+		programs = []string{"blastn", "blastx", "tblastn", "blastp"}
+	case *phytozome.Client:
+		programs = []string{"blastn", "blastx", "tblastn", "blastp"}
+	default:
+		return request, nil
+	}
+	configured, err := w.prompt.ConfigureBlastParameters(request, programs)
+	if err != nil {
+		return model.BlastRequest{}, err
+	}
+	request = configured
+	applyBlastProgram(&request, request.Program)
+	if lemnaCapability != nil {
+		execChoice, chooseErr := w.chooseLemnaBlastExecution(*lemnaCapability, selected, request.Program)
+		if chooseErr != nil {
+			return model.BlastRequest{}, chooseErr
 		}
 		if execChoice == "local" {
 			request.Program = "local:" + request.Program
 		}
-		w.setBlastProgramContext(blastProgramPathLabel(request.Program))
-		return request, nil
-	case *tair.Client:
-		progs := []string{"blastn", "blastx", "tblastn", "blastp"}
-		chosenProg, err := w.prompt.ChooseBlastProgram(progs)
-		if err != nil {
-			return model.BlastRequest{}, err
-		}
-		applyBlastProgram(&request, chosenProg)
-		request.Program = "local:" + request.Program
-		w.setBlastProgramContext(blastProgramPathLabel(request.Program))
-		return request, nil
-	case *phytozome.Client:
+	} else {
 		request.Program = "local:" + strings.TrimPrefix(strings.TrimSpace(request.Program), "local:")
-		w.setBlastProgramContext(blastProgramPathLabel(request.Program))
-		return request, nil
-	default:
-		return request, nil
 	}
+	w.setBlastProgramContext(blastProgramPathLabel(request.Program))
+	return request, nil
 }
 
-func (w *BlastWizard) configureBlastRequestBeforeInput(ctx context.Context, selected model.SpeciesCandidate) (blastRequestConfig, error) {
+func (w *BlastWizard) configureBlastRequestBeforeInput(_ context.Context, _ model.SpeciesCandidate) (blastRequestConfig, error) {
 	switch w.source.(type) {
 	case *lemna.Client, *tair.Client, *phytozome.Client:
 	default:
 		w.setBlastProgramContext("")
 		return blastRequestConfig{}, nil
 	}
-	request, err := w.configureBlastRequest(ctx, selected, model.BlastRequest{
-		Species:          selected,
-		SequenceKind:     model.SequenceDNA,
-		TargetType:       "genome",
-		Program:          "BLASTN",
-		EValue:           "-1",
-		ComparisonMatrix: "BLOSUM62",
-		WordLength:       "default",
-		AlignmentsToShow: 100,
-		AllowGaps:        true,
-		FilterQuery:      true,
-	})
-	if err != nil {
-		return blastRequestConfig{}, err
-	}
-	return blastRequestConfig{Request: request, Ready: true}, nil
+	// The actual sequence is not known yet. Let executePreparedBlast build a
+	// sequence-aware BLASTN/BLASTP initial value, then show the shared parameter
+	// window immediately before execution.
+	return blastRequestConfig{}, nil
 }
 
 func applyBlastProgram(request *model.BlastRequest, program string) {
@@ -3549,9 +3534,10 @@ batchConfigLoop:
 		if requestConfig.Ready {
 			configuredRequest = requestConfig.Request
 			configuredRequest.Sequence = baseRequest.Sequence
-		} else {
+		}
+		{
 			var err error
-			configuredRequest, err = w.configureBlastRequest(ctx, selected, baseRequest)
+			configuredRequest, err = w.configureBlastRequest(ctx, selected, configuredRequest)
 			if err != nil {
 				if errors.Is(err, prompt.ErrBackToQueryInput) {
 					return prompt.ErrBackToQueryInput
@@ -10150,7 +10136,7 @@ func (w *BlastWizard) submitBlastOnce(ctx context.Context, request model.BlastRe
 		}
 		return w.source.SubmitBlast(ctx, request)
 	}
-	if lc, ok := w.source.(*lemna.Client); ok {
+	if _, lemnaLocal := w.source.(*lemna.Client); lemnaLocal || isAlwaysLocalBlastSource(w.source) || strings.HasPrefix(strings.ToLower(strings.TrimSpace(request.Program)), "local:") {
 		return tui.RunTaskValueContext(tui.TaskPage{
 			Path:        w.tuiPath("BLAST", "Local BLAST"),
 			Title:       "Running local BLAST",
@@ -10159,7 +10145,7 @@ func (w *BlastWizard) submitBlastOnce(ctx context.Context, request model.BlastRe
 			CancelError: prompt.ErrBackToQueryInput,
 		}, func(taskCtx context.Context, update func(string)) (model.BlastJob, error) {
 			safeTaskUpdate(update)("Preparing local BLAST+ run...")
-			return lc.SubmitBlast(mergeContexts(ctx, taskCtx), request)
+			return w.source.SubmitBlast(mergeContexts(ctx, taskCtx), request)
 		})
 	}
 
@@ -10173,6 +10159,15 @@ func (w *BlastWizard) submitBlastOnce(ctx context.Context, request model.BlastRe
 		safeTaskUpdate(update)("Submitting BLAST job...")
 		return w.source.SubmitBlast(mergeContexts(ctx, taskCtx), request)
 	})
+}
+
+func isAlwaysLocalBlastSource(dataSource source.DataSource) bool {
+	switch dataSource.(type) {
+	case *phytozome.Client, *tair.Client:
+		return true
+	default:
+		return false
+	}
 }
 
 func (w *BlastWizard) canRunLocalBlastFallback(ctx context.Context, request model.BlastRequest) (bool, error) {
@@ -10522,19 +10517,9 @@ func (w *BlastWizard) showBlastResults(results model.BlastResult) error {
 func buildBlastRequest(species model.SpeciesCandidate, sequence string) model.BlastRequest {
 	kind := detectSequenceKind(sequence)
 	normalizedSequence := normalizeBlastSequence(sequence, kind)
-	request := model.BlastRequest{
-		Species:          species,
-		Sequence:         normalizedSequence,
-		SequenceKind:     kind,
-		TargetType:       "genome",
-		Program:          "BLASTN",
-		EValue:           "-1",
-		ComparisonMatrix: "BLOSUM62",
-		WordLength:       "default",
-		AlignmentsToShow: 100,
-		AllowGaps:        true,
-		FilterQuery:      true,
-	}
+	request := model.DefaultBlastRequest(species)
+	request.Sequence = normalizedSequence
+	request.SequenceKind = kind
 	if kind == model.SequenceProtein {
 		request.TargetType = "proteome"
 		request.Program = "BLASTP"

@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/KiriKirby/phytozome-go/internal/model"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -245,6 +246,112 @@ func TestExternalReferenceModalMotifKeyboardNavigation(t *testing.T) {
 	}
 	if result.MotifChecker.Motifs != "ABCXD" {
 		t.Fatalf("motif input = %q, want ABCXD after Left then X", result.MotifChecker.Motifs)
+	}
+}
+
+func TestBlastParametersModalKeyboardGroupsAndDropDown(t *testing.T) {
+	oldNewApp := newApp
+	oldRunApp := runApp
+	defer func() {
+		newApp = oldNewApp
+		runApp = oldRunApp
+	}()
+
+	var screenRef tcell.SimulationScreen
+	newApp = func() *tview.Application {
+		configStyles()
+		app := tview.NewApplication().EnableMouse(true).EnablePaste(true)
+		screen := tcell.NewSimulationScreen("UTF-8")
+		if err := screen.Init(); err != nil {
+			t.Fatalf("screen init failed: %v", err)
+		}
+		screen.SetSize(140, 60)
+		app.SetScreen(screen)
+		screenRef = screen
+		return app
+	}
+	runApp = func(app *tview.Application) error {
+		go func() {
+			inject := func(key tcell.Key, ch rune) {
+				screenRef.InjectKey(key, ch, tcell.ModNone)
+				time.Sleep(12 * time.Millisecond)
+			}
+			// Space opens the program menu, Down moves to BLASTX, and Space
+			// confirms it without leaving the Search mode group.
+			inject(tcell.KeyRune, ' ')
+			inject(tcell.KeyDown, 0)
+			inject(tcell.KeyRune, ' ')
+			// Enter advances to Sensitivity. Left remains a text-caret key.
+			inject(tcell.KeyEnter, 0)
+			inject(tcell.KeyLeft, 0)
+			inject(tcell.KeyRune, '5')
+			// Tab changes groups; Down stays inside the final group and Space
+			// toggles the two checkbox controls.
+			inject(tcell.KeyTab, 0)
+			inject(tcell.KeyDown, 0)
+			inject(tcell.KeyRune, ' ')
+			inject(tcell.KeyDown, 0)
+			inject(tcell.KeyRune, ' ')
+			inject(tcell.KeyEnter, 0)
+		}()
+		return app.Run()
+	}
+
+	initial := model.DefaultBlastRequest(model.SpeciesCandidate{ProteomeID: 167})
+	result, err := RunBlastParametersModal(BlastParametersPage{
+		Title:       "BLAST parameters",
+		Programs:    []string{"blastn", "blastx", "tblastn", "blastp"},
+		Initial:     initial,
+		ConfirmText: ButtonRunBLAST,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Request.Program != "BLASTX" {
+		t.Fatalf("program = %q, want BLASTX", result.Request.Program)
+	}
+	if result.Request.EValue != "0.51" {
+		t.Fatalf("E-value = %q, want 0.51 after Left then 5", result.Request.EValue)
+	}
+	if result.Request.AllowGaps || result.Request.FilterQuery {
+		t.Fatalf("checkbox changes were not preserved: gaps=%v filter=%v", result.Request.AllowGaps, result.Request.FilterQuery)
+	}
+}
+
+func TestBlastParametersModalShowsAllSupportedControls(t *testing.T) {
+	withTestApp(t, 140, 60, func(app *tview.Application, screen tcell.SimulationScreen) error {
+		drawn := make(chan struct{})
+		app.SetAfterDrawFunc(func(current tcell.Screen) {
+			select {
+			case <-drawn:
+			default:
+				close(drawn)
+			}
+		})
+		go func() {
+			if err := app.Run(); err != nil {
+				t.Errorf("application run failed: %v", err)
+			}
+		}()
+		select {
+		case <-drawn:
+		case <-time.After(2 * time.Second):
+			app.Stop()
+			t.Fatal("BLAST parameters modal was not drawn")
+		}
+		dump := screenDump(screen, 140, 60)
+		app.Stop()
+		for _, label := range []string{"Search mode", "Program", "Sensitivity", "E-value threshold", "Word size", "Protein matrix", "Results and filtering", "Maximum target sequences", "Allow gapped alignments", "Filter low-complexity query regions", "Help (F1)"} {
+			if !strings.Contains(dump, label) {
+				t.Fatalf("BLAST parameters modal should render %q\n%s", label, dump)
+			}
+		}
+		return nil
+	})
+
+	_, err := RunBlastParametersModal(BlastParametersPage{Title: "BLAST parameters", Initial: model.DefaultBlastRequest(model.SpeciesCandidate{}), AllowBack: true})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

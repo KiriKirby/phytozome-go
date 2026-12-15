@@ -306,13 +306,11 @@ func runBlastAndParse(ctx context.Context, program string, dbPrefix string, fast
 	if threads := localBlastThreads(ctx); threads > 1 {
 		args = append(args, "-num_threads", strconv.Itoa(threads))
 	}
-	if evalue := strings.TrimSpace(req.EValue); evalue != "" && evalue != "-1" {
+	if evalue := model.LocalBlastEValue(req.EValue); evalue != "" {
 		args = append(args, "-evalue", evalue)
 	}
-	if req.AlignmentsToShow > 0 {
-		args = append(args, "-max_target_seqs", strconv.Itoa(req.AlignmentsToShow))
-	}
-	if word := normalizedWordSize(req.WordLength); word != "" {
+	args = append(args, "-max_target_seqs", strconv.Itoa(model.LocalBlastMaxTargets(req.AlignmentsToShow)))
+	if word := normalizedWordSize(req.WordLength, program); word != "" {
 		args = append(args, "-word_size", word)
 	}
 	if !req.AllowGaps {
@@ -668,15 +666,12 @@ func localBlastThreads(ctx context.Context) int {
 	return maxInt(1, minInt(16, runtime.NumCPU()))
 }
 
-func normalizedWordSize(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" || strings.EqualFold(value, "default") {
-		return ""
+func normalizedWordSize(value string, program ...string) string {
+	selectedProgram := ""
+	if len(program) > 0 {
+		selectedProgram = program[0]
 	}
-	if _, err := strconv.Atoi(value); err != nil {
-		return ""
-	}
-	return value
+	return model.LocalBlastWordLength(value, selectedProgram)
 }
 
 func yesNo(value bool) string {

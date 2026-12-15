@@ -89,13 +89,11 @@ func RunXML(ctx context.Context, request model.BlastRequest, fastaPath, dbPrefix
 	if threads := localThreads(ctx); threads > 1 {
 		args = append(args, "-num_threads", strconv.Itoa(threads))
 	}
-	if value := strings.TrimSpace(request.EValue); value != "" && value != "-1" {
+	if value := model.LocalBlastEValue(request.EValue); value != "" {
 		args = append(args, "-evalue", value)
 	}
-	if request.AlignmentsToShow > 0 {
-		args = append(args, "-max_target_seqs", strconv.Itoa(request.AlignmentsToShow))
-	}
-	if value := normalizedWordSize(request.WordLength); value != "" {
+	args = append(args, "-max_target_seqs", strconv.Itoa(model.LocalBlastMaxTargets(request.AlignmentsToShow)))
+	if value := normalizedWordSize(request.WordLength, program); value != "" {
 		args = append(args, "-word_size", value)
 	}
 	if !request.AllowGaps {
@@ -282,15 +280,12 @@ func normalizeQuery(sequence string) (string, error) {
 	return ">query\n" + sequence + "\n", nil
 }
 
-func normalizedWordSize(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" || strings.EqualFold(value, "default") {
-		return ""
+func normalizedWordSize(value string, program ...string) string {
+	selectedProgram := ""
+	if len(program) > 0 {
+		selectedProgram = program[0]
 	}
-	if _, err := strconv.Atoi(value); err != nil {
-		return ""
-	}
-	return value
+	return model.LocalBlastWordLength(value, selectedProgram)
 }
 
 func normalizedMatrix(value, program string) string {

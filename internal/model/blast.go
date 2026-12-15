@@ -7,6 +7,11 @@
 
 package model
 
+import (
+	"strconv"
+	"strings"
+)
+
 type SequenceKind string
 
 const (
@@ -27,6 +32,60 @@ type BlastRequest struct {
 	AllowGaps        bool
 	FilterQuery      bool
 	RequestProfile   string
+}
+
+// DefaultBlastRequest returns the provider-neutral defaults used by every
+// local BLAST+ workflow. They intentionally match the public Phytozome BLAST
+// form so changing the selected database does not silently change sensitivity.
+func DefaultBlastRequest(species SpeciesCandidate) BlastRequest {
+	return BlastRequest{
+		Species:          species,
+		SequenceKind:     SequenceDNA,
+		TargetType:       "genome",
+		Program:          "BLASTN",
+		EValue:           "0.1",
+		ComparisonMatrix: "BLOSUM62",
+		WordLength:       "default",
+		AlignmentsToShow: 100,
+		AllowGaps:        true,
+		FilterQuery:      true,
+	}
+}
+
+// LocalBlastEValue normalizes legacy snapshots and empty requests to the
+// shared Phytozome-compatible default.
+func LocalBlastEValue(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" || value == "-1" {
+		return "0.1"
+	}
+	return value
+}
+
+// LocalBlastWordLength returns the explicit BLAST+ word size when one is
+// needed. Phytozome's default BLASTN seed is 7 rather than BLAST+'s standalone
+// default of 11; protein programs retain their native program default.
+func LocalBlastWordLength(value, program string) string {
+	value = strings.TrimSpace(value)
+	program = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(program), "local:"))
+	if value == "" || value == "0" || strings.EqualFold(value, "default") {
+		if program == "blastn" {
+			return "7"
+		}
+		return ""
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil || parsed <= 0 {
+		return ""
+	}
+	return strconv.Itoa(parsed)
+}
+
+func LocalBlastMaxTargets(value int) int {
+	if value <= 0 {
+		return 100
+	}
+	return value
 }
 
 type BlastJob struct {

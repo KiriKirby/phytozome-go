@@ -235,14 +235,42 @@ func TestPhytozomeFASTAURLResolutionLive(t *testing.T) {
 		t.Skip("set PHYTOZOME_FASTA_RESOLUTION_LIVE=1 to check the live public Phytozome bundle")
 	}
 	client := NewClient(nil)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	got, err := client.phytozomeBlastFASTAURL(ctx, model.SpeciesCandidate{ProteomeID: 447, JBrowseName: "Athaliana_447", GenomeLabel: "Arabidopsis thaliana Araport11"}, "blastp", "proteome")
+	got, err := client.phytozomeBlastFASTAURL(ctx, model.SpeciesCandidate{ProteomeID: 447, JBrowseName: "Athaliana_Araport11", GenomeLabel: "Arabidopsis thaliana Araport11"}, "blastp", "proteome")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(got, "/Athaliana_447_Araport11.protein_primaryTranscriptOnly.fa.gz") {
-		t.Fatalf("resolved Phytozome FASTA URL %q does not match the selected release primary protein set", got)
+	if !strings.HasSuffix(got, "/Athaliana_447_Araport11.protein.fa.gz") {
+		t.Fatalf("resolved Phytozome FASTA URL %q does not match the selected release protein set", got)
+	}
+}
+
+func TestPhytozomeFASTAURLUsesBundleShortNameForRealJBrowseName(t *testing.T) {
+	requested := ""
+	client := NewClient(&http.Client{Transport: speciesRoundTripper(func(request *http.Request) (*http.Response, error) {
+		requested = request.URL.String()
+		if request.URL.Path != "/cfs/plant/phytozome_bundle/Athaliana/" {
+			return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Body: io.NopCloser(strings.NewReader("not found")), Request: request}, nil
+		}
+		listing := `<a href="Athaliana_167_TAIR10.protein.fa.gz">protein</a>`
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(strings.NewReader(listing)), Request: request}, nil
+	})})
+	var record targetRecord
+	record.ProteomeID = 167
+	record.Attributes.JBrowseName = "Athaliana_TAIR10"
+	record.BundleFolder = "Athaliana"
+	client.targetRecordsCache[record.Attributes.JBrowseName] = record
+
+	got, err := client.phytozomeBlastFASTAURL(context.Background(), model.SpeciesCandidate{ProteomeID: 167, JBrowseName: "Athaliana_TAIR10", GenomeLabel: "Arabidopsis thaliana TAIR10"}, "blastp", "proteome")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requested != "https://portal.nersc.gov/cfs/plant/phytozome_bundle/Athaliana/" {
+		t.Fatalf("listing request = %q; should use the SPA shortName bundle folder", requested)
+	}
+	if got != "https://portal.nersc.gov/cfs/plant/phytozome_bundle/Athaliana/Athaliana_167_TAIR10.protein.fa.gz" {
+		t.Fatalf("resolved FASTA URL = %q", got)
 	}
 }
 

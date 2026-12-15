@@ -1320,34 +1320,11 @@ func resolveMainBlastRowSpeciesFromCandidates(state tui.MainBlastState, rows []t
 	return rows, byRow, nil
 }
 
-func (w *BlastWizard) mainBlastRequestConfig(ctx context.Context, selected model.SpeciesCandidate, program string) (blastRequestConfig, error) {
-	switch src := w.source.(type) {
-	case *lemna.Client:
+func (w *BlastWizard) mainBlastRequestConfig(_ context.Context, selected model.SpeciesCandidate, program string) (blastRequestConfig, error) {
+	switch w.source.(type) {
+	case *lemna.Client, *tair.Client, *phytozome.Client:
 		request := mainDefaultBlastRequest(selected)
 		applyBlastProgram(&request, program)
-		cap, err := w.detectLemnaBlastCapabilities(ctx, src, selected, "Preparing BLAST program selection")
-		if err != nil {
-			return blastRequestConfig{}, err
-		}
-		execChoice, err := w.chooseLemnaBlastExecution(cap, selected, program)
-		if err != nil {
-			return blastRequestConfig{}, err
-		}
-		if execChoice == "local" {
-			request.Program = "local:" + request.Program
-		}
-		w.setBlastProgramContext(blastProgramPathLabel(request.Program))
-		return blastRequestConfig{Request: request, Ready: true}, nil
-	case *tair.Client:
-		request := mainDefaultBlastRequest(selected)
-		applyBlastProgram(&request, program)
-		request.Program = "local:" + request.Program
-		w.setBlastProgramContext(blastProgramPathLabel(request.Program))
-		return blastRequestConfig{Request: request, Ready: true}, nil
-	case *phytozome.Client:
-		request := mainDefaultBlastRequest(selected)
-		applyBlastProgram(&request, program)
-		request.Program = "local:" + request.Program
 		w.setBlastProgramContext(blastProgramPathLabel(request.Program))
 		return blastRequestConfig{Request: request, Ready: true}, nil
 	default:
@@ -1357,18 +1334,7 @@ func (w *BlastWizard) mainBlastRequestConfig(ctx context.Context, selected model
 }
 
 func mainDefaultBlastRequest(selected model.SpeciesCandidate) model.BlastRequest {
-	return model.BlastRequest{
-		Species:          selected,
-		SequenceKind:     model.SequenceDNA,
-		TargetType:       "genome",
-		Program:          "BLASTN",
-		EValue:           "-1",
-		ComparisonMatrix: "BLOSUM62",
-		WordLength:       "default",
-		AlignmentsToShow: 100,
-		AllowGaps:        true,
-		FilterQuery:      true,
-	}
+	return model.DefaultBlastRequest(selected)
 }
 
 func setBlastQueryItemGeneLocus(item *blastQueryItem, locus string) {

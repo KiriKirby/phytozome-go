@@ -7,7 +7,7 @@ func TestOnlineHelpTopicsUseDocumentationCenterURLs(t *testing.T) {
 	defer func() { openHelpURL = old }()
 	var got string
 	openHelpURL = func(url string) error { got = url; return nil }
-	for _, topic := range []string{helpTopicExternalReferences, helpTopicMotifChecker, helpTopicFamilyBlast, helpTopicBlastFilter} {
+	for _, topic := range []string{helpTopicExternalReferences, helpTopicBlastParameters, helpTopicMotifChecker, helpTopicFamilyBlast, helpTopicBlastFilter} {
 		got = ""
 		if err := openOnlineHelp(topic); err != nil {
 			t.Fatalf("openOnlineHelp(%q): %v", topic, err)

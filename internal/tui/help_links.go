@@ -9,6 +9,7 @@ import (
 
 const (
 	helpTopicExternalReferences = "external-references"
+	helpTopicBlastParameters    = "blast-parameters"
 	helpTopicMotifChecker       = "motif-checker"
 	helpTopicFamilyBlast        = "family-blast"
 	helpTopicBlastFilter        = "blast-filter"
@@ -17,6 +18,7 @@ const (
 
 var onlineHelpURLs = map[string]string{
 	helpTopicExternalReferences: "https://kirikirby.github.io/phytozome-go/dc/blast-analysis-controls.html",
+	helpTopicBlastParameters:    "https://kirikirby.github.io/phytozome-go/dc/blast-parameters.html",
 	helpTopicMotifChecker:       "https://kirikirby.github.io/phytozome-go/dc/motif-checker.html",
 	helpTopicFamilyBlast:        "https://kirikirby.github.io/phytozome-go/dc/family-merger.html",
 	helpTopicBlastFilter:        "https://kirikirby.github.io/phytozome-go/dc/blast-analysis-controls.html",

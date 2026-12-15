@@ -59,7 +59,7 @@ func (c *Client) submitPhytozomeLocalBlast(ctx context.Context, req model.BlastR
 	request.EValue = phytozomeLocalEValue(request.EValue)
 	request.WordLength = phytozomeLocalWordLength(request.WordLength, program)
 	if request.AlignmentsToShow <= 0 {
-		request.AlignmentsToShow = 500
+		request.AlignmentsToShow = model.LocalBlastMaxTargets(request.AlignmentsToShow)
 	}
 	request.Sequence = ensurePhytozomeFASTA(request.Sequence)
 	xmlBytes, err := localblast.RunXML(ctx, request, fastaPath, dbPrefix, dbType)
@@ -128,25 +128,11 @@ func normalizePhytozomeGenomeHitID(row model.BlastResultRow) model.BlastResultRo
 }
 
 func phytozomeLocalEValue(value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" || value == "-1" {
-		// Phytozome's BLAST form reports its default E-value as 1e-1.
-		return "0.1"
-	}
-	return value
+	return model.LocalBlastEValue(value)
 }
 
 func phytozomeLocalWordLength(value, program string) string {
-	value = strings.TrimSpace(value)
-	if value == "" || strings.EqualFold(value, "default") || value == "0" {
-		if program == "blastn" {
-			// The Phytozome BLASTN service uses a 7 nucleotide seed at its
-			// default word length; BLAST+'s standalone default is 11.
-			return "7"
-		}
-		return ""
-	}
-	return value
+	return model.LocalBlastWordLength(value, program)
 }
 
 func ensurePhytozomeFASTA(sequence string) string {
@@ -158,7 +144,7 @@ func ensurePhytozomeFASTA(sequence string) string {
 }
 
 func (c *Client) phytozomeBlastFASTAURL(ctx context.Context, species model.SpeciesCandidate, program, targetType string) (string, error) {
-	folder := strings.TrimSpace(species.JBrowseName)
+	folder := ""
 	baseURL, _ := url.Parse(phytozomeBundleBaseURL)
 	var entry *downloadCatalogEntry
 	if home, fetchErr := c.fetchHomePage(ctx); fetchErr == nil {
@@ -172,9 +158,14 @@ func (c *Client) phytozomeBlastFASTAURL(ctx context.Context, species model.Speci
 			}
 		}
 	}
-	if index := strings.LastIndexByte(folder, '_'); index > 0 {
-		if _, parseErr := ParseProteomeID(folder[index+1:]); parseErr == nil {
-			folder = folder[:index]
+	if entry == nil {
+		target, targetErr := c.targetRecordForSpecies(ctx, species)
+		if targetErr != nil {
+			return "", targetErr
+		}
+		folder = phytozomeBundleFolder(target)
+		if folder == "" {
+			return "", fmt.Errorf("Phytozome target %s does not expose a bundle folder", species.DisplayLabel())
 		}
 	}
 	if entry == nil {
@@ -229,6 +220,58 @@ func (c *Client) phytozomeBlastFASTAURL(ctx context.Context, species model.Speci
 		return phytozomeFASTAURLScore(candidates[i], program, targetType) > phytozomeFASTAURLScore(candidates[j], program, targetType)
 	})
 	return candidates[0], nil
+}
+
+func (c *Client) targetRecordForSpecies(ctx context.Context, species model.SpeciesCandidate) (targetRecord, error) {
+	c.mu.RLock()
+	for _, record := range c.targetRecordsCache {
+		if targetRecordMatchesSpecies(record, species) {
+			c.mu.RUnlock()
+			return record, nil
+		}
+	}
+	c.mu.RUnlock()
+
+	records, err := c.fetchTargetRecords(ctx)
+	if err != nil {
+		return targetRecord{}, fmt.Errorf("resolve Phytozome FASTA bundle for %s: %w", species.DisplayLabel(), err)
+	}
+	c.mu.Lock()
+	c.targetRecordsCache = cloneTargetRecords(records)
+	c.mu.Unlock()
+	for _, record := range records {
+		if targetRecordMatchesSpecies(record, species) {
+			return record, nil
+		}
+	}
+	return targetRecord{}, fmt.Errorf("Phytozome target record was not found for %s (proteome %d)", species.DisplayLabel(), species.ProteomeID)
+}
+
+func targetRecordMatchesSpecies(record targetRecord, species model.SpeciesCandidate) bool {
+	if species.ProteomeID > 0 && record.ProteomeID == species.ProteomeID {
+		return true
+	}
+	return strings.TrimSpace(species.JBrowseName) != "" && strings.EqualFold(record.Attributes.JBrowseName, species.JBrowseName)
+}
+
+func phytozomeBundleFolder(record targetRecord) string {
+	// These current releases use a historical bundle folder that differs from
+	// the SPA shortName. Keep the same first-party mapping embedded by Phytozome.
+	overrides := map[int]string{
+		561: "Cillinoinensislakota",
+		562: "Cillinoinensiselliott",
+		570: "GhirsutumCSX8303",
+		688: "PmaximowicziixnigraNM6",
+		790: "AtequilanavarWebersBlueHAP1",
+		791: "AtequilanavarWebersBlueHAP2",
+		858: "CavellanaHAP1",
+		859: "CavellanaHAP2",
+		924: "AtequilanavarWebersBlueHAP1",
+	}
+	if folder := strings.TrimSpace(overrides[record.ProteomeID]); folder != "" {
+		return folder
+	}
+	return strings.TrimSpace(record.BundleFolder)
 }
 
 func phytozomeFASTAURLScore(rawURL, program, targetType string) int {
