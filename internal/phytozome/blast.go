@@ -105,6 +105,8 @@ type blastHSPXML struct {
 	Positive   int     `xml:"Hsp_positive"`
 	Gaps       int     `xml:"Hsp_gaps"`
 	AlignLen   int     `xml:"Hsp_align-len"`
+	QuerySeq   string  `xml:"Hsp_qseq"`
+	HitSeq     string  `xml:"Hsp_hseq"`
 }
 
 type geneRecord = phytozomekeyword.GeneRecord
@@ -332,9 +334,10 @@ func parseBlastRows(rawXML string) ([]model.BlastResultRow, error) {
 
 		for _, hit := range iteration.Hits.Items {
 			meta := parseHitDefinition(hit.Def)
+			meta.SequenceID = parseBlastHitSequenceID(meta, hit.Accession)
 			proteinID := meta.SequenceID
-			if proteinID == "" {
-				proteinID = hit.Accession
+			if accession := strings.TrimSpace(hit.Accession); accession != "" {
+				proteinID = accession
 			}
 
 			for _, hsp := range hit.HSPs.Items {
@@ -356,6 +359,8 @@ func parseBlastRows(rawXML string) ([]model.BlastResultRow, error) {
 					TargetTo:        hsp.HitTo,
 					Bitscore:        hsp.Bitscore,
 					Identical:       hsp.Identity,
+					Mismatches:      blastMismatchCount(hsp),
+					GapOpenings:     blastGapOpeningCount(hsp),
 					Positives:       hsp.Positive,
 					Gaps:            hsp.Gaps,
 					QueryLength:     queryLen,
@@ -374,16 +379,25 @@ func parseBlastRows(rawXML string) ([]model.BlastResultRow, error) {
 	return rows, nil
 }
 
+func parseBlastHitSequenceID(meta hitMeta, accession string) string {
+	if sequenceID := strings.TrimSpace(meta.SequenceID); sequenceID != "" && !strings.Contains(sequenceID, "=") {
+		return sequenceID
+	}
+	return strings.TrimSpace(accession)
+}
+
 type hitMeta struct {
 	SpeciesLabel string
 	JBrowseName  string
 	TargetID     int
 	SequenceID   string
 	TranscriptID string
+	GeneID       string
 	Defline      string
 }
 
 func parseHitDefinition(hitDef string) hitMeta {
+	hitDef = strings.TrimSpace(hitDef)
 	parts := strings.Split(hitDef, "|")
 	meta := hitMeta{SpeciesLabel: hitDef, Defline: hitDef}
 	if len(parts) >= 5 {
@@ -393,8 +407,92 @@ func parseHitDefinition(hitDef string) hitMeta {
 		meta.TranscriptID = parts[3]
 		meta.Defline = parts[4]
 		meta.SpeciesLabel = strings.ReplaceAll(parts[0], "__", ".")
+		return meta
+	}
+
+	// Current Phytozome release FASTA records use a NCBI-compatible defline:
+	// the first token is the sequence accession, followed by key=value fields.
+	// Preserve legacy pipe-format support above for remote service XML and older
+	// cached BLAST XML, but never interpret the current metadata string as a
+	// species name.
+	fields := strings.Fields(hitDef)
+	if len(fields) == 0 {
+		return meta
+	}
+	meta.SequenceID = strings.TrimSpace(fields[0])
+	hasMetadata := false
+	for _, field := range fields[1:] {
+		key, value, ok := strings.Cut(field, "=")
+		if !ok || strings.TrimSpace(value) == "" {
+			continue
+		}
+		hasMetadata = true
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "transcript":
+			meta.TranscriptID = strings.TrimSpace(value)
+		case "locus":
+			meta.GeneID = strings.TrimSpace(value)
+		case "id":
+			if proteomeID := phytozomeProteomeIDFromSequenceMetadata(value); proteomeID > 0 {
+				meta.TargetID = proteomeID
+			}
+		}
+	}
+	if hasMetadata {
+		meta.SpeciesLabel = ""
 	}
 	return meta
+}
+
+func phytozomeProteomeIDFromSequenceMetadata(value string) int {
+	value = strings.TrimSpace(value)
+	separator := strings.LastIndexByte(value, '.')
+	if separator < 0 || separator == len(value)-1 {
+		return 0
+	}
+	proteomeID, _ := strconv.Atoi(value[separator+1:])
+	if proteomeID < 1 {
+		return 0
+	}
+	return proteomeID
+}
+
+func blastMismatchCount(hsp blastHSPXML) int {
+	if hsp.QuerySeq == "" || hsp.HitSeq == "" {
+		return 0
+	}
+	length := min(len(hsp.QuerySeq), len(hsp.HitSeq))
+	mismatches := 0
+	for index := 0; index < length; index++ {
+		queryResidue, hitResidue := hsp.QuerySeq[index], hsp.HitSeq[index]
+		if queryResidue == '-' || hitResidue == '-' {
+			continue
+		}
+		if queryResidue != hitResidue {
+			mismatches++
+		}
+	}
+	return mismatches
+}
+
+func blastGapOpeningCount(hsp blastHSPXML) int {
+	if hsp.QuerySeq == "" || hsp.HitSeq == "" {
+		return 0
+	}
+	length := min(len(hsp.QuerySeq), len(hsp.HitSeq))
+	gapOpenings := 0
+	queryGap, hitGap := false, false
+	for index := 0; index < length; index++ {
+		queryIsGap, hitIsGap := hsp.QuerySeq[index] == '-', hsp.HitSeq[index] == '-'
+		if queryIsGap && !queryGap {
+			gapOpenings++
+		}
+		if hitIsGap && !hitGap {
+			gapOpenings++
+		}
+		queryGap, hitGap = queryIsGap, hitIsGap
+	}
+	return gapOpenings
 }
 
 func percentIdentity(identity int, alignLen int) float64 {

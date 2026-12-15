@@ -8045,3 +8045,23 @@ func TestKeywordRowLabelnameCandidatesIncludeENAIdentifiers(t *testing.T) {
 		}
 	}
 }
+
+func TestPreparePhytozomeBlastRowsUsesSelectedReleaseSpeciesLabel(t *testing.T) {
+	rows := prepareBlastRowsForReferences([]model.BlastResultRow{{
+		SourceDatabase: "phytozome",
+		Species:        "ATCG00500.1 pacid=37375748 transcript=ATCG00500.1 locus=ATCG00500 ID=ATCG00500.1.Araport11.447 annot-version=Araport11",
+		Protein:        "ATCG00500.1",
+		Defline:        "ATCG00500.1 pacid=37375748 transcript=ATCG00500.1 locus=ATCG00500 ID=ATCG00500.1.Araport11.447 annot-version=Araport11",
+	}}, blastQueryItem{}, model.BlastRequest{
+		Species: model.SpeciesCandidate{ProteomeID: 447, JBrowseName: "Athaliana_Araport11", GenomeLabel: "Arabidopsis thaliana Araport11"},
+	}, "phytozome")
+	if len(rows) != 1 {
+		t.Fatalf("rows = %d, want 1", len(rows))
+	}
+	if rows[0].Species != "Arabidopsis thaliana Araport11" {
+		t.Fatalf("Species = %q, want selected release display label", rows[0].Species)
+	}
+	if rows[0].JBrowseName != "Athaliana_Araport11" || rows[0].TargetID != 447 {
+		t.Fatalf("selected Phytozome release metadata was not attached: %#v", rows[0])
+	}
+}

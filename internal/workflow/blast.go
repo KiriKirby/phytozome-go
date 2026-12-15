@@ -5235,6 +5235,12 @@ func prepareBlastRowsForReferences(rows []model.BlastResultRow, item blastQueryI
 	for i := range out {
 		out[i].BlastLabelName = label
 		out[i].BlastGeneID = id2
+		if strings.EqualFold(strings.TrimSpace(sourceName), "phytozome") {
+			// BLAST hits always come from the selected Phytozome release. Newer
+			// FASTA headers omit the old embedded species label, so keep this
+			// user-facing column tied to the release selected for the run.
+			out[i].Species = request.Species.DisplayLabel()
+		}
 		if out[i].SourceDatabase == "" {
 			out[i].SourceDatabase = sourceName
 		}

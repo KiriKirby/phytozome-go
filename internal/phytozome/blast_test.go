@@ -217,6 +217,56 @@ func TestPhytozomeLocalWordLengthMatchesRemoteDefault(t *testing.T) {
 	}
 }
 
+func TestParseCurrentPhytozomeFASTAHeaderAndBLASTXMLColumns(t *testing.T) {
+	const rawXML = `<BlastOutput><BlastOutput_program>blastp</BlastOutput_program><BlastOutput_query-def>query</BlastOutput_query-def><BlastOutput_query-len>8</BlastOutput_query-len><BlastOutput_iterations><Iteration><Iteration_query-def>query</Iteration_query-def><Iteration_query-len>8</Iteration_query-len><Iteration_hits><Hit><Hit_num>1</Hit_num><Hit_def>ATCG00500.1 pacid=37375748 transcript=ATCG00500.1 locus=ATCG00500 ID=ATCG00500.1.Araport11.447 annot-version=Araport11</Hit_def><Hit_accession>ATCG00500.1</Hit_accession><Hit_len>488</Hit_len><Hit_hsps><Hsp><Hsp_num>1</Hsp_num><Hsp_bit-score>25.5</Hsp_bit-score><Hsp_evalue>1e-6</Hsp_evalue><Hsp_query-from>1</Hsp_query-from><Hsp_query-to>8</Hsp_query-to><Hsp_hit-from>10</Hsp_hit-from><Hsp_hit-to>17</Hsp_hit-to><Hsp_identity>4</Hsp_identity><Hsp_positive>5</Hsp_positive><Hsp_gaps>2</Hsp_gaps><Hsp_align-len>8</Hsp_align-len><Hsp_qseq>AC--DEFG</Hsp_qseq><Hsp_hseq>ATGGDEFA</Hsp_hseq></Hsp></Hit_hsps></Hit></Iteration_hits></Iteration></BlastOutput_iterations></BlastOutput>`
+	rows, err := parseBlastRows(rawXML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("parsed %d rows, want 1", len(rows))
+	}
+	row := rows[0]
+	if row.Species != "" {
+		// The selected release's canonical species label is supplied by
+		// workflow preparation; the parser must never treat key/value metadata
+		// as that label.
+		t.Fatalf("FASTA metadata was used as a species label: %q", row.Species)
+	}
+	if row.Protein != "ATCG00500.1" || row.SequenceID != "ATCG00500.1" || row.TranscriptID != "ATCG00500.1" {
+		t.Fatalf("current FASTA identifiers were not mapped: %#v", row)
+	}
+	meta := parseHitDefinition(row.Defline)
+	if meta.GeneID != "ATCG00500" || meta.TargetID != 447 {
+		t.Fatalf("current FASTA gene/release metadata = %#v", meta)
+	}
+	if row.TargetLength != 488 || row.QueryLength != 8 || row.AlignLength != 8 || row.Mismatches != 2 || row.GapOpenings != 1 || row.Gaps != 2 {
+		t.Fatalf("BLAST metric columns were not mapped: %#v", row)
+	}
+	if got := phytozomeGeneReportURL("Athaliana_Araport11", meta.GeneID); got != "https://phytozome-next.jgi.doe.gov/report/gene/Athaliana_Araport11/ATCG00500" {
+		t.Fatalf("gene report URL = %q", got)
+	}
+}
+
+func TestParseLegacyPhytozomeBlastHitDefinition(t *testing.T) {
+	meta := parseHitDefinition("Athaliana__Araport11|447|ATCG00500.1|ATCG00500.1|acetyl-CoA carboxylase")
+	if meta.SpeciesLabel != "Athaliana.Araport11" || meta.JBrowseName != "Athaliana__Araport11" || meta.TargetID != 447 || meta.SequenceID != "ATCG00500.1" || meta.TranscriptID != "ATCG00500.1" || meta.Defline != "acetyl-CoA carboxylase" {
+		t.Fatalf("legacy Phytozome header no longer parses: %#v", meta)
+	}
+}
+
+func TestParseCurrentPhytozomeHeaderWithoutLeadingAccession(t *testing.T) {
+	meta := parseHitDefinition("pacid=37375748 transcript=ATCG00500.1 locus=ATCG00500 ID=ATCG00500.1.Araport11.447 annot-version=Araport11")
+	if meta.SequenceID != "pacid=37375748" || meta.TranscriptID != "ATCG00500.1" || meta.GeneID != "ATCG00500" || meta.TargetID != 447 {
+		t.Fatalf("unexpected key/value header parse: %#v", meta)
+	}
+	// BLAST XML may keep the primary accession in Hit_accession while Hit_def
+	// contains only its description. parseBlastRows fills that sequence field.
+	if got := parseBlastHitSequenceID(meta, "ATCG00500.1"); got != "ATCG00500.1" {
+		t.Fatalf("sequence ID fallback = %q", got)
+	}
+}
+
 func TestNormalizePhytozomeGenomeHitIDMatchesRemoteConvention(t *testing.T) {
 	row := normalizePhytozomeGenomeHitID(model.BlastResultRow{TargetID: 447, Protein: "ChrC", SubjectID: "ChrC", SequenceID: "ChrC", TranscriptID: "ChrC"})
 	for name, got := range map[string]string{"protein": row.Protein, "subject": row.SubjectID, "sequence": row.SequenceID, "transcript": row.TranscriptID} {

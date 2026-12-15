@@ -74,12 +74,13 @@ func (c *Client) submitPhytozomeLocalBlast(ctx context.Context, req model.BlastR
 	for index := range rows {
 		rows[index].SourceDatabase = "phytozome"
 		rows[index].BlastProgram = strings.ToUpper(program)
-		if rows[index].JBrowseName == "" {
-			rows[index].JBrowseName = req.Species.JBrowseName
-		}
-		if rows[index].TargetID == 0 {
-			rows[index].TargetID = req.Species.ProteomeID
-		}
+		// The selected release is authoritative for every hit in this local
+		// database. Current FASTA deflines no longer embed a JBrowse species
+		// label, and their trailing release ID is not a substitute for the UI
+		// species name.
+		rows[index].JBrowseName = req.Species.JBrowseName
+		rows[index].TargetID = req.Species.ProteomeID
+		rows[index].Species = req.Species.DisplayLabel()
 		if (program == "blastn" || program == "tblastn") && rows[index].TargetID > 0 {
 			rows[index] = normalizePhytozomeGenomeHitID(rows[index])
 		}
@@ -89,8 +90,10 @@ func (c *Client) submitPhytozomeLocalBlast(ctx context.Context, req model.BlastR
 		if rows[index].TranscriptID == "" {
 			rows[index].TranscriptID = rows[index].SequenceID
 		}
-		if rows[index].Species == "" {
-			rows[index].Species = req.Species.DisplayLabel()
+		if rows[index].GeneReportURL == "" {
+			if meta := parseHitDefinition(rows[index].Defline); meta.GeneID != "" {
+				rows[index].GeneReportURL = phytozomeGeneReportURL(req.Species.JBrowseName, meta.GeneID)
+			}
 		}
 		if rows[index].QueryID != "" {
 			queryID = rows[index].QueryID
@@ -109,6 +112,15 @@ func (c *Client) submitPhytozomeLocalBlast(ctx context.Context, req model.BlastR
 	c.localBlastResults[jobID] = result
 	c.mu.Unlock()
 	return model.BlastJob{JobID: jobID, Message: result.Message}, nil
+}
+
+func phytozomeGeneReportURL(jbrowseName, geneID string) string {
+	jbrowseName = strings.TrimSpace(jbrowseName)
+	geneID = strings.TrimSpace(geneID)
+	if jbrowseName == "" || geneID == "" {
+		return ""
+	}
+	return "https://phytozome-next.jgi.doe.gov/report/gene/" + url.PathEscape(jbrowseName) + "/" + url.PathEscape(geneID)
 }
 
 func normalizePhytozomeGenomeHitID(row model.BlastResultRow) model.BlastResultRow {
