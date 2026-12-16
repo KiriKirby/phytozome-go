@@ -7,6 +7,13 @@
 
 <body bgcolor="#FFFFFF">
 
+<p>phytozome GO v20261216T123643Z</p>
+<p>- Added the versioned phgo.external/v1 JSON automation API with one-shot and persistent transports.</p>
+<p>- Added a dependency-free Python SDK and discoverable schemas for species, keyword, sequence, runtime, session, and complete BLAST workflows.</p>
+<p>- Exposed keyword search/export, sequence resolution, parallel BLAST, motif checks, Family BLAST merging, UniProt/InterPro enrichment, runtime maintenance, and safe session inspection.</p>
+<p>- Added detailed GitHub developer documentation, batch workflow helpers, and Otsu post-processing support.</p>
+<p>- Added release-package API validation. Canvas, phylogenetic trees, and MSA remain intentionally outside the automation contract.</p>
+<p>&nbsp;</p>
 <p>phytozome GO v20261215T091410Z</p>
 <p>Fix Phytozome BLAST species and result-column mapping. Support current FASTA key/value headers and legacy pipe headers, map transcript/locus/protein IDs and alignment metrics, and keep the selected release as the authoritative species label. Add regression coverage for current keyword API records and BLAST results.</p>
 <p>&nbsp;</p>
@@ -1261,30 +1268,6 @@
 <p>- improved error recovery, progress reporting, local BLAST fallback, and persistent caching</p>
 <p>- rewrote the README into a full operator guide with examples and flowcharts</p>
 <p>- replaced README examples with fresh public sample cases so release documentation does not reuse workflow-specific research examples</p>
-<p>Release assets:</p>
-<p>- raw binaries in `bin/`</p>
-<p>- packaged archives for direct download on GitHub Releases</p>
-<p>Notes:</p>
-<p>- local BLAST workflows may install or use `BLAST+` beside the executable</p>
-<p>- exported files are written inside `output/`</p>
-<p>- persistent caches are written inside `.cache/`</p>
-<p>&nbsp;</p>
-<p>v20260425T122718Z</p>
-<p>phytozome GO release</p>
-<p>This release packages the current interactive wizard for both `phytozome` and `lemna` workflows.</p>
-<p>Included in this release:</p>
-<p>- Windows `amd64`</p>
-<p>- Linux `amd64`</p>
-<p>- macOS `amd64`</p>
-<p>- macOS `arm64`</p>
-<p>Highlights:</p>
-<p>- added first-class `lemna` mode with download-backed species discovery, keyword search, and BLAST fallback behavior</p>
-<p>- added runtime language switching with `lang=en`, `lang=cn`, and `lang=jp`</p>
-<p>- added executable-name locale selection with `-en`, `-cn`, and `-jp` suffixes</p>
-<p>- unified output and cache locations next to the executable</p>
-<p>- expanded batch BLAST and keyword workflows, including copied `list` input support</p>
-<p>- improved error recovery, progress reporting, local BLAST fallback, and persistent caching</p>
-<p>- rewrote the README into a full operator guide with examples and flowcharts</p>
 <p>Release assets:</p>
 <p>- raw binaries in `bin/`</p>
 <p>- packaged archives for direct download on GitHub Releases</p>
