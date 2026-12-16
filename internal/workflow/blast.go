@@ -13238,8 +13238,14 @@ func parseFastaQuerySequenceInput(input string) (*model.QuerySequenceSource, boo
 
 	source := &model.QuerySequenceSource{
 		Sequence:       sequence,
+		SequenceKind:   detectSequenceKind(sequence),
 		Annotation:     strings.TrimSpace(header),
 		SourceDatabase: "fasta",
+	}
+	if source.SequenceKind == model.SequenceProtein {
+		source.ProteinSequence = sequence
+	} else {
+		source.NucleotideSequence = sequence
 	}
 	if parsed, ok := parsePhgoFastaHeader(header); ok {
 		source.LabelName = parsed.LabelName

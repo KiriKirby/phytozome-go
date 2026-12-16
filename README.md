@@ -312,6 +312,12 @@ The [Documentation Center](https://kirikirby.github.io/phytozome-go/dc.html)
 contains user-focused reference articles for installation, updates, keyword
 search, BLAST, result tables, exports, sessions, Canvas, trees, and MSA.
 
+For batch scripts, the local JSON API and dependency-free Python client expose
+species discovery, keyword search/export, sequence resolution, BLAST workflows,
+runtime maintenance, and safe session inspection. See the [developer API
+library](doc2/developer-api/README.md); Canvas, trees, and MSA remain outside
+the current automation contract.
+
 Repository design documentation is organized under [`doc2/`](doc2/):
 
 - [Main interface design index](doc2/main-interface-redesign/README.md)

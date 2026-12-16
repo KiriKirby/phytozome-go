@@ -13,6 +13,7 @@ Keep this file short. Put durable component behavior and workflow contracts in t
 
 - Tree computation, MEGA runtime, Reactree, MSA/Jalview and snapshot contracts: [doc2/agent/phylogenetic-tree.md](doc2/agent/phylogenetic-tree.md).
 - CLI interaction and report presentation: [doc2/agent/cli-and-reports.md](doc2/agent/cli-and-reports.md).
+- External JSON/Python automation contracts: [doc2/agent/external-automation.md](doc2/agent/external-automation.md).
 - Lemna integration and service/API behavior: [doc2/agent/lemna.md](doc2/agent/lemna.md).
 - Database ownership, data sources and integration: [doc2/agent/databases.md](doc2/agent/databases.md).
 - Documentation, packaging and release process: [doc2/agent/release-process.md](doc2/agent/release-process.md).

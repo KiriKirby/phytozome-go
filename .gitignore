@@ -24,6 +24,8 @@ $root/
 *.dylib
 .env
 *.log
+__pycache__/
+*.pyc
 blast_results_*.xlsx
 blast_peptides_*.txt
 /mega-phgo-runtime.bin

@@ -17,7 +17,7 @@ directly from a search result or a bookmark.
 | Getting Started | `getting-started.html` | TUI introduction, home page, multiple tabs |
 | Keyword Search | `keyword-search.html` | workflow, results table, export, connectors |
 | BLAST | `blast.html` | workflow, modes, family merger, cross-database enhancer, results table, export, connectors |
-| Workflow Reference | `workflow-reference.html` | field/state/file glossary, main interface and data sources, input formats, result-table controls, unified column reference, BLAST analysis controls, exports/cache/recovery |
+| Workflow Reference | `workflow-reference.html` | field/state/file glossary, main interface and data sources, input formats, result-table controls, unified column reference, BLAST analysis controls, exports/cache/recovery, external automation API link |
 | Explore | `explore.html` | sessions, canvas, PHgo FASTA headers, phylogenetic trees, multiple sequence alignment |
 
 ## Writing contract

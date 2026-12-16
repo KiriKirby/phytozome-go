@@ -324,6 +324,29 @@ func TestPhytozomeFASTAURLUsesBundleShortNameForRealJBrowseName(t *testing.T) {
 	}
 }
 
+func TestPhytozomeFASTAURLMatchesNormalizedReleaseFilename(t *testing.T) {
+	client := NewClient(&http.Client{Transport: speciesRoundTripper(func(request *http.Request) (*http.Response, error) {
+		listing := `<a href="Ntabacumvar_NtaSR1_945_v1.0.protein.fa.gz">protein</a>`
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Body: io.NopCloser(strings.NewReader(listing)), Request: request}, nil
+	})})
+	var record targetRecord
+	record.ProteomeID = 945
+	record.Attributes.JBrowseName = "Ntabacumvar_NtaSR1_v1_0"
+	record.BundleFolder = "NtabacumvarNtaSR1"
+	client.targetRecordsCache[record.Attributes.JBrowseName] = record
+
+	got, err := client.phytozomeBlastFASTAURL(context.Background(), model.SpeciesCandidate{
+		ProteomeID: 945, JBrowseName: "Ntabacumvar_NtaSR1_v1_0", GenomeLabel: "Nicotiana tabacum var. NtaSR1 v1.0",
+	}, "blastp", "proteome")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "https://portal.nersc.gov/cfs/plant/phytozome_bundle/NtabacumvarNtaSR1/Ntabacumvar_NtaSR1_945_v1.0.protein.fa.gz"
+	if got != want {
+		t.Fatalf("resolved FASTA URL = %q, want %q", got, want)
+	}
+}
+
 func TestWaitForBlastResultsAcceptsJobIDAndCodeScalarVariants(t *testing.T) {
 	client := phytozomeJSONClient(
 		`{"code":202,"job_id":12345,"message":"pending","data":{}}`,

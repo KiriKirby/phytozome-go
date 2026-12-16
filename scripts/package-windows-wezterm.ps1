@@ -138,6 +138,33 @@ try {
 	Pop-Location
 }
 
+$apiProbeDir = Join-Path $repoRoot "bin\tooling"
+$apiProbePath = Join-Path $apiProbeDir "phytozome-go-api-probe.exe"
+New-Item -ItemType Directory -Force -Path $apiProbeDir | Out-Null
+Copy-Item -LiteralPath $appPath -Destination $apiProbePath -Force
+try {
+    $apiDescriptionText = (& $apiProbePath api describe | Out-String)
+    if ($LASTEXITCODE -ne 0) {
+        throw "Packaged Windows core API probe exited with code $LASTEXITCODE."
+    }
+    try {
+        $apiDescription = $apiDescriptionText | ConvertFrom-Json
+    } catch {
+        throw "Packaged Windows core API did not emit valid JSON: $($_.Exception.Message)"
+    }
+    if ($apiDescription.schema_version -ne "phgo.external/v1" -or @($apiDescription.methods).Count -lt 1) {
+        throw "Packaged Windows core API discovery response is incomplete."
+    }
+    foreach ($excludedSurface in @("canvas", "phylogenetic_tree", "multiple_sequence_alignment")) {
+        if (@($apiDescription.surface.excluded_surfaces) -notcontains $excludedSurface) {
+            throw "Packaged Windows core API discovery response omitted excluded surface '$excludedSurface'."
+        }
+    }
+    Write-Host "Verified packaged Windows external API ($(@($apiDescription.methods).Count) methods)."
+} finally {
+    Remove-Item -LiteralPath $apiProbePath -Force -ErrorAction SilentlyContinue
+}
+
 & (Join-Path $PSScriptRoot "set-exe-icon.ps1") -ExePath (Join-Path $bundleDir "wezterm.bin") -IconPath (Join-Path $repoRoot "cmd\phytozome-go-winlauncher\phytozome-go.ico")
 
 if (-not $SkipZip) {

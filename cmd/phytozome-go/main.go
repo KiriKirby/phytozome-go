@@ -38,6 +38,11 @@ func main() {
 	switch args[0] {
 	case "version", "--version", "-version":
 		printVersion()
+	case "api":
+		if err := runAPI(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+			os.Exit(1)
+		}
 	case "blast":
 		runBlast(launch, args[1:])
 	case "help", "--help", "-h":
@@ -96,6 +101,9 @@ func printUsage() {
 	fmt.Println("Usage:")
 	fmt.Println("  phytozome-go blast wizard")
 	fmt.Println("  phytozome-go blast plan")
+	fmt.Println("  phytozome-go api describe")
+	fmt.Println("  phytozome-go api serve")
+	fmt.Println("  phytozome-go api call --request FILE METHOD")
 	fmt.Println("  phytozome-go version")
 }
 

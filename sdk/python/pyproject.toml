@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "phgo-client"
+version = "0.2.0"
+description = "Python subprocess client for the phytozome GO external API"
+requires-python = ">=3.10"
+
+[tool.setuptools]
+packages = ["phgo"]
+

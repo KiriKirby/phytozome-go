@@ -31,6 +31,7 @@
   - local development builds/tests must stay Windows-only; do not reintroduce Linux/macOS dev helper build entrypoints
   - do not write casual development executables into the repository root; keep generated build/test artifacts under `bin\`
   - `scripts\build-release.ps1` owns clearing `bin/`, rebuilding all supported release artifacts, validating package contents, extracting/verifying Windows icons, and writing `bin\SHA256SUMS.txt`
+  - Windows packaging must copy `core.bin` to a temporary `.exe` probe path and validate that `api describe` emits parseable `phgo.external/v1` JSON; this catches console/API packaging regressions before either development or release artifacts are accepted
   - release publishing must also update `docs/nac.html` from GitHub release notes before packaging/pushing, so the embedded website changelog stays in sync with released titles and bodies
   - release publishing must not exclude or special-case the website files under `docs/`; upload the whole website subtree together with normal repository changes
   - release-time WezTerm asset downloads must tolerate transient upstream CDN/GitHub failures such as HTTP `504`; keep retry/backoff logic in the packaging path instead of treating one timeout as a hard release failure

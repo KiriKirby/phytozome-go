@@ -200,7 +200,8 @@ func (c *Client) phytozomeBlastFASTAURL(ctx context.Context, species model.Speci
 	if err != nil {
 		return "", err
 	}
-	wantedPrefix := fmt.Sprintf("%s_%d_", entry.Folder, species.ProteomeID)
+	proteomeMarker := fmt.Sprintf("_%d_", species.ProteomeID)
+	wantedFolder := normalizeDownloadToken(entry.Folder)
 	var candidates []string
 	for _, match := range downloadHrefPattern.FindAllSubmatch(listing, -1) {
 		if len(match) < 2 {
@@ -212,7 +213,16 @@ func (c *Client) phytozomeBlastFASTAURL(ctx context.Context, species model.Speci
 			continue
 		}
 		name := strings.ToLower(path.Base(parsed.Path))
-		if !strings.HasPrefix(strings.ToLower(name), strings.ToLower(wantedPrefix)) || !strings.HasSuffix(name, ".gz") {
+		proteomeAt := strings.Index(name, proteomeMarker)
+		if proteomeAt < 0 || !strings.HasSuffix(name, ".gz") {
+			continue
+		}
+		// Some first-party releases insert separators into the file stem even
+		// though the directory uses the catalogue shortName (for example,
+		// NtabacumvarNtaSR1 vs Ntabacumvar_NtaSR1). Match the normalized stem
+		// before the exact proteome ID so the selected release is still pinned.
+		fileFolder := normalizeDownloadToken(name[:proteomeAt])
+		if fileFolder != wantedFolder {
 			continue
 		}
 		if (program == "blastp" || program == "blastx") && strings.Contains(name, "protein") {
