@@ -15,13 +15,14 @@ import (
 )
 
 const (
-	fileDialogOptionNoChangeDir     = 0x00000008
-	fileDialogOptionPickFolders     = 0x00000020
-	fileDialogOptionForceFileSystem = 0x00000040
-	fileDialogOptionPathMustExist   = 0x00000800
-	shellItemFileSystemPath         = 0x80058000
-	hresultSFalse                   = 0x00000001
-	hresultCancelled                = 0x800704C7
+	fileDialogOptionNoChangeDir      = 0x00000008
+	fileDialogOptionPickFolders      = 0x00000020
+	fileDialogOptionForceFileSystem  = 0x00000040
+	fileDialogOptionAllowMultiSelect = 0x00000200
+	fileDialogOptionPathMustExist    = 0x00000800
+	shellItemFileSystemPath          = 0x80058000
+	hresultSFalse                    = 0x00000001
+	hresultCancelled                 = 0x800704C7
 )
 
 var (
@@ -89,6 +90,23 @@ type iShellItemVtbl struct {
 	compare        uintptr
 }
 
+type iShellItemArray struct {
+	vtbl *iShellItemArrayVtbl
+}
+
+type iShellItemArrayVtbl struct {
+	queryInterface             uintptr
+	addRef                     uintptr
+	release                    uintptr
+	bindToHandler              uintptr
+	getPropertyStore           uintptr
+	getPropertyDescriptionList uintptr
+	getAttributes              uintptr
+	getCount                   uintptr
+	getItemAt                  uintptr
+	enumItems                  uintptr
+}
+
 func selectFolderSystem(title string, defaultDir string) (string, error) {
 	title = strings.TrimSpace(title)
 	if title == "" {
@@ -114,33 +132,116 @@ func selectFileSystem(title string, defaultDir string) (string, error) {
 }
 
 func selectFilesSystem(title string, defaultDir string) ([]string, error) {
-	powershell, err := exec.LookPath("powershell.exe")
-	if err != nil {
-		powershell, err = exec.LookPath("powershell")
-		if err != nil {
-			return nil, err
-		}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = "Open files"
 	}
-	script := strings.Join([]string{
-		`Add-Type -AssemblyName System.Windows.Forms`,
-		`$dialog = New-Object System.Windows.Forms.OpenFileDialog`,
-		`$dialog.Title = $args[0]`,
-		`$dialog.InitialDirectory = $args[1]`,
-		`$dialog.CheckFileExists = $true`,
-		`$dialog.CheckPathExists = $true`,
-		`$dialog.Multiselect = $true`,
-		`$result = $dialog.ShowDialog()`,
-		`if ($result -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.FileNames | ForEach-Object { [Console]::Out.WriteLine($_) }; exit 0 }`,
-		`exit 2`,
-	}, "; ")
-	out, err := exec.Command(powershell, "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", script, title, defaultDir).CombinedOutput()
+	return selectFilesWindowsNative(title, defaultDir)
+}
+
+func selectFilesWindowsNative(title string, defaultDir string) ([]string, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	coInitialized, err := initializeWindowsDialogCOM()
 	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 2 {
+		return nil, err
+	}
+	if coInitialized {
+		defer windows.CoUninitialize()
+	}
+	dialog, err := createWindowsFileDialog(title, defaultDir, false, true)
+	if err != nil {
+		return nil, err
+	}
+	defer dialog.release()
+	if err := dialog.show(foregroundWindow()); err != nil {
+		if isCancelledHResult(err) {
 			return nil, ErrFileSelectionCancelled
 		}
-		return nil, fmt.Errorf("open Windows multi-file picker: %w: %s", err, strings.TrimSpace(string(out)))
+		return nil, err
 	}
-	return strings.FieldsFunc(string(out), func(r rune) bool { return r == '\r' || r == '\n' }), nil
+	results, err := dialog.getResults()
+	if err != nil {
+		return nil, err
+	}
+	defer results.release()
+	count, err := results.count()
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, 0, count)
+	for index := uint32(0); index < count; index++ {
+		item, itemErr := results.itemAt(index)
+		if itemErr != nil {
+			return nil, itemErr
+		}
+		path, pathErr := item.fileSystemPath()
+		item.release()
+		if pathErr != nil {
+			return nil, pathErr
+		}
+		paths = append(paths, strings.TrimSpace(path))
+	}
+	return paths, nil
+}
+
+func initializeWindowsDialogCOM() (bool, error) {
+	coErr := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED|windows.COINIT_DISABLE_OLE1DDE)
+	if coErr == nil {
+		return true, nil
+	}
+	if errno, ok := coErr.(windows.Errno); ok && uintptr(errno) == hresultSFalse {
+		return true, nil
+	}
+	if errno, ok := coErr.(windows.Errno); ok && uintptr(errno) == uintptr(windows.RPC_E_CHANGED_MODE) {
+		return false, nil
+	}
+	return false, fmt.Errorf("initialize COM for Windows file picker: %w", coErr)
+}
+
+func createWindowsFileDialog(title string, defaultDir string, pickFolder bool, multiSelect bool) (*iFileOpenDialog, error) {
+	var dialog *iFileOpenDialog
+	if err := hresultError(procCoCreateInstance.Call(
+		uintptr(unsafe.Pointer(&clsidFileOpenDialog)),
+		0,
+		uintptr(windows.CLSCTX_INPROC_SERVER),
+		uintptr(unsafe.Pointer(&iidIFileOpenDialog)),
+		uintptr(unsafe.Pointer(&dialog)),
+	)); err != nil {
+		return nil, fmt.Errorf("create Windows file picker: %w", err)
+	}
+	if dialog == nil {
+		return nil, fmt.Errorf("create Windows file picker: empty dialog")
+	}
+	fail := func(err error) (*iFileOpenDialog, error) {
+		dialog.release()
+		return nil, err
+	}
+	var options uint32
+	if err := dialog.getOptions(&options); err != nil {
+		return fail(err)
+	}
+	options |= fileDialogOptionForceFileSystem | fileDialogOptionPathMustExist | fileDialogOptionNoChangeDir
+	if pickFolder {
+		options |= fileDialogOptionPickFolders
+	}
+	if multiSelect {
+		options |= fileDialogOptionAllowMultiSelect
+	}
+	if err := dialog.setOptions(options); err != nil {
+		return fail(err)
+	}
+	if titlePtr, err := windows.UTF16PtrFromString(title); err == nil {
+		if err := dialog.setTitle(titlePtr); err != nil {
+			return fail(err)
+		}
+	}
+	if folder, err := shellItemFromPath(defaultDir); err == nil && folder != nil {
+		_ = dialog.setFolder(folder)
+		folder.release()
+	}
+	return dialog, nil
 }
 
 func selectPathWindowsNative(title string, defaultDir string, pickFolder bool) (string, error) {
@@ -307,6 +408,17 @@ func (d *iFileOpenDialog) getResult() (*iShellItem, error) {
 	return item, nil
 }
 
+func (d *iFileOpenDialog) getResults() (*iShellItemArray, error) {
+	var items *iShellItemArray
+	if err := hresultError(syscall.SyscallN(d.vtbl.getResults, uintptr(unsafe.Pointer(d)), uintptr(unsafe.Pointer(&items)))); err != nil {
+		return nil, err
+	}
+	if items == nil {
+		return nil, fmt.Errorf("Windows file picker returned no items")
+	}
+	return items, nil
+}
+
 func shellItemFromPath(path string) (*iShellItem, error) {
 	pathPtr, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -338,6 +450,29 @@ func (i *iShellItem) fileSystemPath() (string, error) {
 	}
 	defer windows.CoTaskMemFree(unsafe.Pointer(raw))
 	return windows.UTF16PtrToString(raw), nil
+}
+
+func (a *iShellItemArray) release() {
+	syscall.SyscallN(a.vtbl.release, uintptr(unsafe.Pointer(a)))
+}
+
+func (a *iShellItemArray) count() (uint32, error) {
+	var count uint32
+	if err := hresultError(syscall.SyscallN(a.vtbl.getCount, uintptr(unsafe.Pointer(a)), uintptr(unsafe.Pointer(&count)))); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+func (a *iShellItemArray) itemAt(index uint32) (*iShellItem, error) {
+	var item *iShellItem
+	if err := hresultError(syscall.SyscallN(a.vtbl.getItemAt, uintptr(unsafe.Pointer(a)), uintptr(index), uintptr(unsafe.Pointer(&item)))); err != nil {
+		return nil, err
+	}
+	if item == nil {
+		return nil, fmt.Errorf("Windows file picker returned an empty item")
+	}
+	return item, nil
 }
 
 func foregroundWindow() windows.Handle {

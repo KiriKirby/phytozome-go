@@ -8,6 +8,7 @@
 package appfs
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,6 +18,17 @@ import (
 )
 
 var atomicWriteLocks sync.Map
+
+var (
+	fileDialogMu      sync.Mutex
+	fileDialogLastDir string
+)
+
+const fileDialogStateFileName = "file-dialog.json"
+
+type fileDialogState struct {
+	LastDirectory string `json:"last_directory"`
+}
 
 var (
 	ErrFolderSelectionCancelled = errors.New("folder selection cancelled")
@@ -52,19 +64,27 @@ func OutputDir() (string, error) {
 }
 
 func SelectFolder(title string, defaultDir string) (string, error) {
+	fileDialogMu.Lock()
+	defer fileDialogMu.Unlock()
+
 	defaultDir = strings.TrimSpace(defaultDir)
-	if defaultDir == "" {
-		var err error
-		defaultDir, err = OutputDir()
-		if err != nil {
-			return "", err
-		}
-	}
-	if err := os.MkdirAll(defaultDir, 0o755); err != nil {
-		return "", fmt.Errorf("ensure default output directory: %w", err)
-	}
 	if strings.TrimSpace(os.Getenv("PHYTOZOME_GO_DISABLE_FOLDER_PICKER")) != "" {
+		if defaultDir == "" {
+			var err error
+			defaultDir, err = OutputDir()
+			if err != nil {
+				return "", err
+			}
+		}
+		if err := os.MkdirAll(defaultDir, 0o755); err != nil {
+			return "", fmt.Errorf("ensure default output directory: %w", err)
+		}
 		return filepath.Abs(defaultDir)
+	}
+	var err error
+	defaultDir, err = initialFileDialogDirectory(defaultDir)
+	if err != nil {
+		return "", err
 	}
 	selected, err := selectFolderSystem(title, defaultDir)
 	if err != nil {
@@ -80,17 +100,22 @@ func SelectFolder(title string, defaultDir string) (string, error) {
 	if err := os.MkdirAll(selected, 0o755); err != nil {
 		return "", fmt.Errorf("ensure selected output directory: %w", err)
 	}
-	return filepath.Abs(selected)
+	selected, err = filepath.Abs(selected)
+	if err != nil {
+		return "", err
+	}
+	rememberFileDialogDirectory(selected)
+	return selected, nil
 }
 
 func SelectFile(title string, defaultDir string) (string, error) {
-	defaultDir = strings.TrimSpace(defaultDir)
-	if defaultDir == "" {
-		var err error
-		defaultDir, err = ApplicationDir()
-		if err != nil {
-			return "", err
-		}
+	fileDialogMu.Lock()
+	defer fileDialogMu.Unlock()
+
+	var err error
+	defaultDir, err = initialFileDialogDirectory(defaultDir)
+	if err != nil {
+		return "", err
 	}
 	selected, err := selectFileSystem(title, defaultDir)
 	if err != nil {
@@ -103,17 +128,22 @@ func SelectFile(title string, defaultDir string) (string, error) {
 	if selected == "" {
 		return "", ErrFileSelectionCancelled
 	}
-	return filepath.Abs(selected)
+	selected, err = filepath.Abs(selected)
+	if err != nil {
+		return "", err
+	}
+	rememberFileDialogDirectory(filepath.Dir(selected))
+	return selected, nil
 }
 
 func SelectFiles(title string, defaultDir string) ([]string, error) {
-	defaultDir = strings.TrimSpace(defaultDir)
-	if defaultDir == "" {
-		var err error
-		defaultDir, err = ApplicationDir()
-		if err != nil {
-			return nil, err
-		}
+	fileDialogMu.Lock()
+	defer fileDialogMu.Unlock()
+
+	var err error
+	defaultDir, err = initialFileDialogDirectory(defaultDir)
+	if err != nil {
+		return nil, err
 	}
 	selected, err := selectFilesSystem(title, defaultDir)
 	if err != nil {
@@ -134,7 +164,85 @@ func SelectFiles(title string, defaultDir string) ([]string, error) {
 	if len(paths) == 0 {
 		return nil, ErrFileSelectionCancelled
 	}
+	rememberFileDialogDirectory(filepath.Dir(paths[0]))
 	return paths, nil
+}
+
+func initialFileDialogDirectory(fallback string) (string, error) {
+	if directoryIsUsable(fileDialogLastDir) {
+		return fileDialogLastDir, nil
+	}
+	if statePath, err := fileDialogStatePath(); err == nil {
+		if remembered, readErr := readFileDialogDirectory(statePath); readErr == nil && directoryIsUsable(remembered) {
+			fileDialogLastDir = remembered
+			return remembered, nil
+		}
+	}
+	outputDir, err := OutputDir()
+	if err == nil {
+		return outputDir, nil
+	}
+	fallback = strings.TrimSpace(fallback)
+	if fallback == "" {
+		return "", err
+	}
+	if mkdirErr := os.MkdirAll(fallback, 0o755); mkdirErr != nil {
+		return "", fmt.Errorf("ensure file dialog directory: %w", mkdirErr)
+	}
+	return filepath.Abs(fallback)
+}
+
+func rememberFileDialogDirectory(directory string) {
+	directory = strings.TrimSpace(directory)
+	if !directoryIsUsable(directory) {
+		return
+	}
+	fileDialogLastDir = directory
+	statePath, err := fileDialogStatePath()
+	if err != nil {
+		return
+	}
+	_ = writeFileDialogDirectory(statePath, directory)
+}
+
+func fileDialogStatePath() (string, error) {
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve user configuration directory: %w", err)
+	}
+	return filepath.Join(configDir, "phytozome-go", fileDialogStateFileName), nil
+}
+
+func readFileDialogDirectory(statePath string) (string, error) {
+	data, err := os.ReadFile(statePath)
+	if err != nil {
+		return "", err
+	}
+	var state fileDialogState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(state.LastDirectory), nil
+}
+
+func writeFileDialogDirectory(statePath string, directory string) error {
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(fileDialogState{LastDirectory: directory})
+	if err != nil {
+		return err
+	}
+	return WriteFileAtomic(statePath, append(data, '\n'), 0o600)
+}
+
+func directoryIsUsable(directory string) bool {
+	directory = strings.TrimSpace(directory)
+	if directory == "" {
+		return false
+	}
+	info, err := os.Stat(directory)
+	return err == nil && info.IsDir()
 }
 
 func CacheDir(parts ...string) (string, error) {
