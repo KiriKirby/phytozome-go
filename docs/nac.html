@@ -7,6 +7,22 @@
 
 <body bgcolor="#FFFFFF">
 
+<p>phytozome GO v20261217T123151Z</p>
+<p>Release v20261217T123151Z</p>
+<p>Validation:</p>
+<p>- go test ./...</p>
+<p>- go vet ./...</p>
+<p>- go build ./...</p>
+<p>- scripts\build-release.ps1</p>
+<p>Assets:</p>
+<p>- phytozome-go_windows_amd64_wezterm.zip</p>
+<p>- phytozome-go_linux_amd64_wezterm.tar.gz</p>
+<p>- phytozome-go_macos_amd64_wezterm.tar.gz</p>
+<p>- phytozome-go_macos_arm64_wezterm.tar.gz</p>
+<p>- SHA256SUMS.txt</p>
+<p>Website:</p>
+<p>- docs/nac.html updated with the latest release log at the top</p>
+<p>&nbsp;</p>
 <p>phytozome GO v20261216T123643Z</p>
 <p>- Added the versioned phgo.external/v1 JSON automation API with one-shot and persistent transports.</p>
 <p>- Added a dependency-free Python SDK and discoverable schemas for species, keyword, sequence, runtime, session, and complete BLAST workflows.</p>
@@ -1250,31 +1266,6 @@
 <p># Release v20260425T130726Z</p>
 <p>Changelog (since v20260425T123730Z):</p>
 <p>- b02bebf chore: run gofmt (wangsychn)</p>
-<p>&nbsp;</p>
-<p>v20260425T123730Z</p>
-<p>phytozome GO release</p>
-<p>This release packages the current interactive wizard for both `phytozome` and `lemna` workflows.</p>
-<p>Included in this release:</p>
-<p>- Windows `amd64`</p>
-<p>- Linux `amd64`</p>
-<p>- macOS `amd64`</p>
-<p>- macOS `arm64`</p>
-<p>Highlights:</p>
-<p>- added first-class `lemna` mode with download-backed species discovery, keyword search, and BLAST fallback behavior</p>
-<p>- added runtime language switching with `lang=en`, `lang=cn`, and `lang=jp`</p>
-<p>- added executable-name locale selection with `-en`, `-cn`, and `-jp` suffixes</p>
-<p>- unified output and cache locations next to the executable</p>
-<p>- expanded batch BLAST and keyword workflows, including copied `list` input support</p>
-<p>- improved error recovery, progress reporting, local BLAST fallback, and persistent caching</p>
-<p>- rewrote the README into a full operator guide with examples and flowcharts</p>
-<p>- replaced README examples with fresh public sample cases so release documentation does not reuse workflow-specific research examples</p>
-<p>Release assets:</p>
-<p>- raw binaries in `bin/`</p>
-<p>- packaged archives for direct download on GitHub Releases</p>
-<p>Notes:</p>
-<p>- local BLAST workflows may install or use `BLAST+` beside the executable</p>
-<p>- exported files are written inside `output/`</p>
-<p>- persistent caches are written inside `.cache/`</p>
 <p>&nbsp;</p>
 </body>
 
