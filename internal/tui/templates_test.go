@@ -1692,6 +1692,233 @@ func TestResolveInputFileTextReadsFilePath(t *testing.T) {
 	}
 }
 
+func TestResolveInputFileReadsUnquotedWindowsStylePathWithSpacesAndUnicode(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "OneDrive - Kyoto University", "研", "2026年 12月 16日", "V3")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	path := filepath.Join(dir, "4CL mix2.fasta")
+	want := ">4CL2\nMPEPTIDE"
+	if err := os.WriteFile(path, []byte(want+"\n"), 0o600); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	input, err := resolveInputFile(path)
+	if err != nil {
+		t.Fatalf("unquoted path should be read as one file: %v", err)
+	}
+	if input.Text != want {
+		t.Fatalf("Text = %q, want %q", input.Text, want)
+	}
+	if input.SourcePath != path {
+		t.Fatalf("SourcePath = %q, want %q", input.SourcePath, path)
+	}
+}
+
+func TestResolveInputFileRecognizesUnquotedNewlineSeparatedPathsWithSpaces(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "folder with spaces", "中文")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	paths := []string{filepath.Join(dir, "alpha one.fasta"), filepath.Join(dir, "beta two.fasta")}
+	for _, path := range paths {
+		if err := os.WriteFile(path, []byte(">row\nMPEPTIDE\n"), 0o600); err != nil {
+			t.Fatalf("write fixture: %v", err)
+		}
+	}
+
+	input, err := resolveInputFile(strings.Join(paths, "\n"))
+	if err != nil {
+		t.Fatalf("newline-separated paths should be recognized: %v", err)
+	}
+	if !reflect.DeepEqual(input.SourcePaths, paths) {
+		t.Fatalf("SourcePaths = %#v, want %#v", input.SourcePaths, paths)
+	}
+}
+
+func TestResolveOpenedFilePathsUsesStructuredSelection(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "selected folder", "中文")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	path := filepath.Join(dir, "selected file.fasta")
+	if err := os.WriteFile(path, []byte(">selected\nAAAA\n"), 0o600); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+
+	textInput, err := resolveOpenedFilePaths(false, []string{path})
+	if err != nil {
+		t.Fatalf("resolve text selection: %v", err)
+	}
+	if textInput.Text != ">selected\nAAAA" || textInput.SourcePath != path {
+		t.Fatalf("text selection = %#v", textInput)
+	}
+	rawInput, err := resolveOpenedFilePaths(true, []string{path})
+	if err != nil {
+		t.Fatalf("resolve raw selection: %v", err)
+	}
+	if rawInput.Text != path || rawInput.SourcePath != path {
+		t.Fatalf("raw selection = %#v", rawInput)
+	}
+}
+
+func TestRunMultiLinePageOpenApplyKeepsStructuredSinglePath(t *testing.T) {
+	oldRunApp := runApp
+	oldSelectInputFile := selectInputFile
+	oldSelectInputFiles := selectInputFiles
+	defer func() {
+		runApp = oldRunApp
+		selectInputFile = oldSelectInputFile
+		selectInputFiles = oldSelectInputFiles
+	}()
+
+	dir := filepath.Join(t.TempDir(), "OneDrive - Kyoto University", "研")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	path := filepath.Join(dir, "4CL mix2.fasta")
+	if err := os.WriteFile(path, []byte(">4CL2\nMPEPTIDE\n"), 0o600); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	selectInputFile = func(string, string) (string, error) { return path, nil }
+	runApp = func(app *tview.Application) error {
+		capture := app.GetInputCapture()
+		if capture == nil {
+			t.Fatal("expected input capture")
+		}
+		capture(tcell.NewEventKey(tcell.KeyCtrlF, 0, tcell.ModCtrl))
+		capture(tcell.NewEventKey(tcell.KeyCtrlR, 0, tcell.ModCtrl))
+		return nil
+	}
+
+	result, err := RunMultiLinePage(MultiLinePage{Title: "Add canvas", AllowOpenFile: true})
+	if err != nil {
+		t.Fatalf("RunMultiLinePage: %v", err)
+	}
+	if result.Text != ">4CL2\nMPEPTIDE" || result.SourcePath != path {
+		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestRunMultiLinePageOpenApplyKeepsStructuredMultiPaths(t *testing.T) {
+	oldRunApp := runApp
+	oldSelectInputFile := selectInputFile
+	oldSelectInputFiles := selectInputFiles
+	defer func() {
+		runApp = oldRunApp
+		selectInputFile = oldSelectInputFile
+		selectInputFiles = oldSelectInputFiles
+	}()
+
+	dir := filepath.Join(t.TempDir(), "folder with spaces", "中文")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	paths := []string{filepath.Join(dir, "alpha one.fasta"), filepath.Join(dir, "beta two.fasta")}
+	for _, path := range paths {
+		if err := os.WriteFile(path, []byte(">row\nMPEPTIDE\n"), 0o600); err != nil {
+			t.Fatalf("write fixture: %v", err)
+		}
+	}
+	selectInputFiles = func(string, string) ([]string, error) { return append([]string(nil), paths...), nil }
+	runApp = func(app *tview.Application) error {
+		capture := app.GetInputCapture()
+		if capture == nil {
+			t.Fatal("expected input capture")
+		}
+		capture(tcell.NewEventKey(tcell.KeyCtrlF, 0, tcell.ModCtrl))
+		capture(tcell.NewEventKey(tcell.KeyCtrlR, 0, tcell.ModCtrl))
+		return nil
+	}
+
+	result, err := RunMultiLinePage(MultiLinePage{Title: "Add canvas", AllowOpenFile: true, AllowOpenFiles: true})
+	if err != nil {
+		t.Fatalf("RunMultiLinePage: %v", err)
+	}
+	if !reflect.DeepEqual(result.SourcePaths, paths) {
+		t.Fatalf("SourcePaths = %#v, want %#v", result.SourcePaths, paths)
+	}
+	if result.Text != strings.Join(paths, "\n") {
+		t.Fatalf("Text = %q", result.Text)
+	}
+}
+
+func TestRunMultiLinePageOpenApplyRawPathDoesNotReadBinaryFile(t *testing.T) {
+	oldRunApp := runApp
+	oldSelectInputFile := selectInputFile
+	defer func() {
+		runApp = oldRunApp
+		selectInputFile = oldSelectInputFile
+	}()
+
+	dir := filepath.Join(t.TempDir(), "session folder", "会话")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	path := filepath.Join(dir, "saved session.pgo")
+	if err := os.WriteFile(path, []byte{0x50, 0x4b, 0x03, 0x04, 0xff}, 0o600); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	selectInputFile = func(string, string) (string, error) { return path, nil }
+	runApp = func(app *tview.Application) error {
+		capture := app.GetInputCapture()
+		capture(tcell.NewEventKey(tcell.KeyCtrlF, 0, tcell.ModCtrl))
+		capture(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone))
+		return nil
+	}
+
+	result, err := RunMultiLinePage(MultiLinePage{Title: "Open session", RawInput: true, AllowOpenFile: true, ConfirmOnEnter: true})
+	if err != nil {
+		t.Fatalf("RunMultiLinePage: %v", err)
+	}
+	if result.Text != path || result.SourcePath != path {
+		t.Fatalf("result = %#v", result)
+	}
+}
+
+func TestResolveInputFilePreservesUnquotedPGOPathWithSpacesAndUnicode(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "session folder", "会话")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	path := filepath.Join(dir, "saved session.pgo")
+	if err := os.WriteFile(path, []byte("PK fixture"), 0o600); err != nil {
+		t.Fatalf("write fixture: %v", err)
+	}
+	input, err := resolveInputFile(path)
+	if err != nil {
+		t.Fatalf("resolve PGO path: %v", err)
+	}
+	if input.Text != path || input.SourcePath != path {
+		t.Fatalf("PGO input = %#v", input)
+	}
+}
+
+func TestResolveInputFileMissingUnquotedPathWithSpacesReportsWholePath(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "existing parent with spaces")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("create fixture directory: %v", err)
+	}
+	path := filepath.Join(dir, "missing file.fasta")
+	_, err := resolveInputFile(path)
+	if err == nil {
+		t.Fatal("missing file path should fail")
+	}
+	if strings.Contains(err.Error(), "folder, not a text file") {
+		t.Fatalf("error incorrectly describes a path prefix as a folder: %v", err)
+	}
+}
+
+func TestSanitizePastedTextRemovesBOMAndZeroWidthCharacters(t *testing.T) {
+	got, err := sanitizePastedText("\uFEFF>row\u200B\nMPEP\u200CTIDE\u200D\n")
+	if err != nil {
+		t.Fatalf("sanitizePastedText: %v", err)
+	}
+	if got != ">row\nMPEPTIDE" {
+		t.Fatalf("sanitized text = %q", got)
+	}
+}
+
 func TestResolveInputFileTextRejectsUnreadableFilePath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.txt")
 	if text, err := resolveInputFileText(`"` + path + `"`); err == nil || text != "" {

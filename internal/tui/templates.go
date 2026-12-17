@@ -737,6 +737,11 @@ type pasteStatus struct {
 
 var pasteClipboardText = readClipboardText
 
+var (
+	selectInputFile  = appfs.SelectFile
+	selectInputFiles = appfs.SelectFiles
+)
+
 type rowSelectionTable struct {
 	*tview.Table
 	dividerRow   int
@@ -2980,8 +2985,17 @@ func RunMultiLinePage(page MultiLinePage) (MultiLineResult, error) {
 	attachFocusBorder(area.Box)
 
 	pasteStatus := newPasteStatus(func() { app.SetFocus(area) })
+	var openedPaths []string
+	openedDisplay := ""
+	resolveCurrentInput := func() (resolvedInputText, error) {
+		text := area.GetText()
+		if len(openedPaths) > 0 && text == openedDisplay {
+			return resolveOpenedFilePaths(page.RawInput, openedPaths)
+		}
+		return pageInput(page.RawInput, text)
+	}
 	confirm := func() {
-		input, err := pageInput(page.RawInput, area.GetText())
+		input, err := resolveCurrentInput()
 		if err != nil {
 			showInputFileError(pasteStatus, err)
 			return
@@ -3001,7 +3015,7 @@ func RunMultiLinePage(page MultiLinePage) (MultiLineResult, error) {
 		app.Stop()
 	}
 	secondary := func() {
-		input, err := pageInput(page.RawInput, area.GetText())
+		input, err := resolveCurrentInput()
 		if err != nil {
 			showInputFileError(pasteStatus, err)
 			return
@@ -3043,15 +3057,15 @@ func RunMultiLinePage(page MultiLinePage) (MultiLineResult, error) {
 		var openErr error
 		if !app.Suspend(func() {
 			if page.AllowOpenFiles {
-				selectedPaths, openErr = appfs.SelectFiles(title, defaultDir)
+				selectedPaths, openErr = selectInputFiles(title, defaultDir)
 			} else {
-				selected, openErr = appfs.SelectFile(title, defaultDir)
+				selected, openErr = selectInputFile(title, defaultDir)
 			}
 		}) {
 			if page.AllowOpenFiles {
-				selectedPaths, openErr = appfs.SelectFiles(title, defaultDir)
+				selectedPaths, openErr = selectInputFiles(title, defaultDir)
 			} else {
-				selected, openErr = appfs.SelectFile(title, defaultDir)
+				selected, openErr = selectInputFile(title, defaultDir)
 			}
 		}
 		if errors.Is(openErr, appfs.ErrFileSelectionCancelled) {
@@ -3066,11 +3080,12 @@ func RunMultiLinePage(page MultiLinePage) (MultiLineResult, error) {
 			return
 		}
 		if page.AllowOpenFiles {
-			result.SourcePaths = append([]string(nil), selectedPaths...)
-			area.SetText(strings.Join(selectedPaths, "\n"), true)
+			openedPaths = append([]string(nil), selectedPaths...)
 		} else {
-			area.SetText(selected, true)
+			openedPaths = []string{selected}
 		}
+		openedDisplay = strings.Join(openedPaths, "\n")
+		area.SetText(openedDisplay, true)
 		pasteStatus.view.SetText("")
 		app.SetFocus(area)
 	}
@@ -3166,8 +3181,9 @@ func RunMultiLinePage(page MultiLinePage) (MultiLineResult, error) {
 		return MultiLineResult{}, err
 	}
 	if result.SourcePath == "" {
-		if input, err := pageInput(page.RawInput, area.GetText()); err == nil {
+		if input, err := resolveCurrentInput(); err == nil {
 			result.SourcePath = input.SourcePath
+			result.SourcePaths = append([]string(nil), input.SourcePaths...)
 		}
 	}
 	return result, nil
@@ -5196,6 +5212,8 @@ func RunBlastRunSelectionPage(page BlastRunSelectionPage) (BlastRunSelectionResu
 		attachFocusBorder(area.Box)
 		areaFrame := clipPrimitive(area)
 		pasteStatus := newPasteStatus(func() { app.SetFocus(areaFrame) })
+		openedPath := ""
+		openedDisplay := ""
 		closeInputModal := func() {
 			modalOpen = false
 			modalText = nil
@@ -5218,7 +5236,13 @@ func RunBlastRunSelectionPage(page BlastRunSelectionPage) (BlastRunSelectionResu
 				closeInputModal()
 				return
 			}
-			input, err := pageInput(false, area.GetText())
+			var input resolvedInputText
+			var err error
+			if openedPath != "" && area.GetText() == openedDisplay {
+				input, err = resolveOpenedFilePaths(false, []string{openedPath})
+			} else {
+				input, err = pageInput(false, area.GetText())
+			}
 			if err != nil {
 				showInputFileError(pasteStatus, err)
 				return
@@ -5247,9 +5271,9 @@ func RunBlastRunSelectionPage(page BlastRunSelectionPage) (BlastRunSelectionResu
 			var selected string
 			var openErr error
 			if !app.Suspend(func() {
-				selected, openErr = appfs.SelectFile(firstNonEmptyText(title, "Open guide tree"), defaultDir)
+				selected, openErr = selectInputFile(firstNonEmptyText(title, "Open guide tree"), defaultDir)
 			}) {
-				selected, openErr = appfs.SelectFile(firstNonEmptyText(title, "Open guide tree"), defaultDir)
+				selected, openErr = selectInputFile(firstNonEmptyText(title, "Open guide tree"), defaultDir)
 			}
 			if errors.Is(openErr, appfs.ErrFileSelectionCancelled) {
 				pasteStatus.view.SetText("")
@@ -5262,7 +5286,9 @@ func RunBlastRunSelectionPage(page BlastRunSelectionPage) (BlastRunSelectionResu
 				app.SetFocus(areaFrame)
 				return
 			}
-			area.SetText(selected, true)
+			openedPath = selected
+			openedDisplay = selected
+			area.SetText(openedDisplay, true)
 			pasteStatus.view.SetText("")
 			app.SetFocus(areaFrame)
 		}
@@ -13989,20 +14015,54 @@ type resolvedInputText struct {
 
 func resolveInputFile(text string) (resolvedInputText, error) {
 	text = strings.TrimSpace(text)
-	paths, multiple, err := pastedFilePaths(text)
-	if err != nil {
-		return resolvedInputText{}, err
+	wholePath, wholePathLike, wholeErr := pastedFilePath(text)
+	if wholePathLike && wholeErr == nil {
+		return resolveInputPath(wholePath)
 	}
+	paths, multiple, listErr := pastedFilePaths(text)
 	if multiple {
+		if listErr != nil {
+			if wholePathLike && wholeErr != nil {
+				return resolvedInputText{}, wholeErr
+			}
+			return resolvedInputText{}, listErr
+		}
 		return resolvedInputText{Text: text, SourcePaths: paths}, nil
 	}
-	path, ok, err := pastedFilePath(text)
-	if err != nil {
-		return resolvedInputText{}, err
+	if wholePathLike && wholeErr != nil {
+		return resolvedInputText{}, wholeErr
 	}
-	if !ok {
-		return resolvedInputText{Text: text}, nil
+	if listErr != nil {
+		return resolvedInputText{}, listErr
 	}
+	return resolvedInputText{Text: text}, nil
+}
+
+func resolveOpenedFilePaths(raw bool, paths []string) (resolvedInputText, error) {
+	cleaned := make([]string, 0, len(paths))
+	for _, candidate := range paths {
+		path, ok, err := pastedFilePath(candidate)
+		if err != nil {
+			return resolvedInputText{}, err
+		}
+		if !ok {
+			return resolvedInputText{}, fmt.Errorf("selected item is not a valid file path: %s", candidate)
+		}
+		cleaned = append(cleaned, path)
+	}
+	if len(cleaned) == 0 {
+		return resolvedInputText{}, fmt.Errorf("no files were selected")
+	}
+	if len(cleaned) > 1 {
+		return resolvedInputText{Text: strings.Join(cleaned, "\n"), SourcePaths: cleaned}, nil
+	}
+	if raw {
+		return resolvedInputText{Text: cleaned[0], SourcePath: cleaned[0]}, nil
+	}
+	return resolveInputPath(cleaned[0])
+}
+
+func resolveInputPath(path string) (resolvedInputText, error) {
 	if strings.EqualFold(filepath.Ext(path), ".pgo") {
 		return resolvedInputText{Text: path, SourcePath: path}, nil
 	}
@@ -14018,6 +14078,9 @@ func resolveInputFile(text string) (resolvedInputText, error) {
 }
 
 func pastedFilePaths(text string) ([]string, bool, error) {
+	if paths, multiple, err := pastedFilePathLines(text); multiple {
+		return paths, true, err
+	}
 	tokens, err := splitDroppedPathList(text)
 	if err != nil {
 		return nil, true, err
@@ -14035,6 +14098,34 @@ func pastedFilePaths(text string) ([]string, bool, error) {
 			return nil, false, nil
 		}
 		paths = append(paths, path)
+	}
+	return paths, true, nil
+}
+
+func pastedFilePathLines(text string) ([]string, bool, error) {
+	normalized := strings.ReplaceAll(text, "\r\n", "\n")
+	normalized = strings.ReplaceAll(normalized, "\r", "\n")
+	lines := strings.Split(normalized, "\n")
+	if len(lines) < 2 {
+		return nil, false, nil
+	}
+	paths := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		path, ok, err := pastedFilePath(line)
+		if !ok {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, true, err
+		}
+		paths = append(paths, path)
+	}
+	if len(paths) < 2 {
+		return nil, false, nil
 	}
 	return paths, true, nil
 }
@@ -14198,12 +14289,12 @@ func sanitizePastedText(text string) (string, error) {
 	builder.Grow(len(text))
 	for _, r := range text {
 		switch {
+		case r == '\uFEFF' || r == '\u200B' || r == '\u200C' || r == '\u200D':
+			continue
 		case r == '\n' || r == '\t':
 			builder.WriteRune(r)
 		case r >= ' ' && r != 0x7f:
 			builder.WriteRune(r)
-		case r == '\uFEFF' || r == '\u200B' || r == '\u200C' || r == '\u200D':
-			continue
 		default:
 			return "", fmt.Errorf("clipboard contains non-text control characters")
 		}

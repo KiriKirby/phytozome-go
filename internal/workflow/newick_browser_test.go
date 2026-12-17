@@ -33,8 +33,11 @@ func TestCanvasTreeArtifactDirUsesCacheRoot(t *testing.T) {
 }
 
 func TestLoadNewickBrowserTextFromLocalFile(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "sample.nwk")
+	dir := filepath.Join(t.TempDir(), "tree folder", "系统树")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("MkdirAll returned error: %v", err)
+	}
+	path := filepath.Join(dir, "sample tree.nwk")
 	if err := os.WriteFile(path, []byte("(A:0.1,B:0.2);\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile returned error: %v", err)
 	}
@@ -118,7 +121,10 @@ func TestLoadNewickBrowserPayloadBuildsViewerPayload(t *testing.T) {
 }
 
 func TestLoadTreeBrowserSessionFromPGV(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "viewer folder", "查看器")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("MkdirAll returned error: %v", err)
+	}
 	now := time.Date(2026, 5, 30, 12, 30, 0, 0, time.UTC)
 	snapshot := viewersnapshot.New(phylo.ViewerPayload{
 		SchemaVersion: 1,
@@ -134,7 +140,7 @@ func TestLoadTreeBrowserSessionFromPGV(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Encode returned error: %v", err)
 	}
-	path := filepath.Join(dir, "sample.pgv")
+	path := filepath.Join(dir, "sample viewer.pgv")
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatalf("WriteFile returned error: %v", err)
 	}
@@ -149,7 +155,7 @@ func TestLoadTreeBrowserSessionFromPGV(t *testing.T) {
 	if payload.Newick != "(A,B);" {
 		t.Fatalf("Newick = %q", payload.Newick)
 	}
-	if payload.Title != "sample.pgv" {
+	if payload.Title != "sample viewer.pgv" {
 		t.Fatalf("Title = %q, want opened PGV filename", payload.Title)
 	}
 	if !strings.Contains(string(state), `"layout": "circular"`) {

@@ -6667,8 +6667,11 @@ func TestCanvasItemsFromFilesMergeUsesFirstFileFirstLine(t *testing.T) {
 }
 
 func TestCanvasItemsFromFilesCreatesOneCanvasPerFile(t *testing.T) {
-	dir := t.TempDir()
-	paths := []string{filepath.Join(dir, "alpha.fasta"), filepath.Join(dir, "beta.fasta")}
+	dir := filepath.Join(t.TempDir(), "folder with spaces", "中文")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{filepath.Join(dir, "a one.fa"), filepath.Join(dir, "二 two.fa")}
 	for index, path := range paths {
 		if err := os.WriteFile(path, []byte(fmt.Sprintf(">row%d\nMPEPTIDE\n", index+1)), 0o600); err != nil {
 			t.Fatal(err)
@@ -6679,7 +6682,7 @@ func TestCanvasItemsFromFilesCreatesOneCanvasPerFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("canvasItemsFromFiles returned error: %v", err)
 	}
-	if len(items) != 2 || items[0].Title != "alpha.fasta" || items[1].Title != "beta.fasta" {
+	if len(items) != 2 || items[0].Title != "a one.fa" || items[1].Title != "二 two.fa" {
 		t.Fatalf("items = %#v", items)
 	}
 }
@@ -6715,7 +6718,10 @@ func TestCanvasItemsFromInputImportsSessionSnapshot(t *testing.T) {
 
 func TestCanvasItemsFromSnapshotInputUsesFilenameWhenSnapshotHasNoTitle(t *testing.T) {
 	w := NewBlastWizard(io.Discard)
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "session folder", "会话")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(dir, "keyword_session_without_title.pgo")
 	if err := sessionsnapshot.WriteFile(path, sessionsnapshot.Snapshot{
 		Context: sessionsnapshot.ContextV1{CreatedAt: time.Now(), Mode: "keyword"},

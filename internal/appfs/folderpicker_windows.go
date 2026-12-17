@@ -5,6 +5,7 @@ package appfs
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -136,7 +137,11 @@ func selectFilesSystem(title string, defaultDir string) ([]string, error) {
 	if title == "" {
 		title = "Open files"
 	}
-	return selectFilesWindowsNative(title, defaultDir)
+	selected, err := selectFilesWindowsNative(title, defaultDir)
+	if err == nil || errors.Is(err, ErrFileSelectionCancelled) {
+		return selected, err
+	}
+	return selectFilesWindowsPowerShell(title, defaultDir)
 }
 
 func selectFilesWindowsNative(title string, defaultDir string) ([]string, error) {
@@ -327,16 +332,17 @@ func selectFolderWindowsPowerShell(title string, defaultDir string) (string, err
 		}
 	}
 	script := strings.Join([]string{
+		`[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`,
 		`Add-Type -AssemblyName System.Windows.Forms`,
 		`$dialog = New-Object System.Windows.Forms.FolderBrowserDialog`,
-		`$dialog.Description = $args[0]`,
-		`$dialog.SelectedPath = $args[1]`,
+		`$dialog.Description = $env:PHGO_PICKER_TITLE`,
+		`$dialog.SelectedPath = $env:PHGO_PICKER_DEFAULT`,
 		`$dialog.ShowNewFolderButton = $true`,
 		`$result = $dialog.ShowDialog()`,
 		`if ($result -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dialog.SelectedPath); exit 0 }`,
 		`exit 2`,
 	}, "; ")
-	out, err := exec.Command(powershell, "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", script, title, defaultDir).CombinedOutput()
+	out, err := windowsPowerShellPickerCommand(powershell, script, title, defaultDir).CombinedOutput()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 2 {
 			return "", ErrFolderSelectionCancelled
@@ -355,10 +361,11 @@ func selectFileWindowsPowerShell(title string, defaultDir string) (string, error
 		}
 	}
 	script := strings.Join([]string{
+		`[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`,
 		`Add-Type -AssemblyName System.Windows.Forms`,
 		`$dialog = New-Object System.Windows.Forms.OpenFileDialog`,
-		`$dialog.Title = $args[0]`,
-		`$dialog.InitialDirectory = $args[1]`,
+		`$dialog.Title = $env:PHGO_PICKER_TITLE`,
+		`$dialog.InitialDirectory = $env:PHGO_PICKER_DEFAULT`,
 		`$dialog.CheckFileExists = $true`,
 		`$dialog.CheckPathExists = $true`,
 		`$dialog.Multiselect = $false`,
@@ -366,7 +373,7 @@ func selectFileWindowsPowerShell(title string, defaultDir string) (string, error
 		`if ($result -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($dialog.FileName); exit 0 }`,
 		`exit 2`,
 	}, "; ")
-	out, err := exec.Command(powershell, "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", script, title, defaultDir).CombinedOutput()
+	out, err := windowsPowerShellPickerCommand(powershell, script, title, defaultDir).CombinedOutput()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 2 {
 			return "", ErrFileSelectionCancelled
@@ -374,6 +381,43 @@ func selectFileWindowsPowerShell(title string, defaultDir string) (string, error
 		return "", fmt.Errorf("open Windows file picker: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+func selectFilesWindowsPowerShell(title string, defaultDir string) ([]string, error) {
+	powershell, err := exec.LookPath("powershell.exe")
+	if err != nil {
+		powershell, err = exec.LookPath("powershell")
+		if err != nil {
+			return nil, err
+		}
+	}
+	script := strings.Join([]string{
+		`[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`,
+		`Add-Type -AssemblyName System.Windows.Forms`,
+		`$dialog = New-Object System.Windows.Forms.OpenFileDialog`,
+		`$dialog.Title = $env:PHGO_PICKER_TITLE`,
+		`$dialog.InitialDirectory = $env:PHGO_PICKER_DEFAULT`,
+		`$dialog.CheckFileExists = $true`,
+		`$dialog.CheckPathExists = $true`,
+		`$dialog.Multiselect = $true`,
+		`$result = $dialog.ShowDialog()`,
+		`if ($result -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.FileNames | ForEach-Object { [Console]::Out.WriteLine($_) }; exit 0 }`,
+		`exit 2`,
+	}, "; ")
+	out, err := windowsPowerShellPickerCommand(powershell, script, title, defaultDir).CombinedOutput()
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 2 {
+			return nil, ErrFileSelectionCancelled
+		}
+		return nil, fmt.Errorf("open Windows multi-file picker: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return strings.FieldsFunc(string(out), func(r rune) bool { return r == '\r' || r == '\n' }), nil
+}
+
+func windowsPowerShellPickerCommand(powershell string, script string, title string, defaultDir string) *exec.Cmd {
+	cmd := exec.Command(powershell, "-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command", script)
+	cmd.Env = append(os.Environ(), "PHGO_PICKER_TITLE="+title, "PHGO_PICKER_DEFAULT="+defaultDir)
+	return cmd
 }
 
 func (d *iFileOpenDialog) release() {
