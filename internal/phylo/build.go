@@ -86,7 +86,7 @@ func BuildInput(records []RowSource, sourceColumn string, sessionID string, now 
 		if src.CanvasRow.DisplayNameLocked {
 			name = strings.TrimSpace(src.CanvasRow.DisplayName)
 		}
-		if name == "" && (sourceColumn == PHgoDisplayNameSource || sourceColumn == YTDisplayNameSource || sourceColumn == YTV2DisplayNameSource) {
+		if name == "" && (sourceColumn == PHgoDisplayNameSource || sourceColumn == PHgoLiteDisplayNameSource || sourceColumn == YTDisplayNameSource || sourceColumn == YTV2DisplayNameSource) {
 			name = strings.TrimSpace(src.TableValues[sourceColumn])
 		}
 		if name == "" {
@@ -179,7 +179,11 @@ func BuildRunPlan(sessionID string, runID string, baseDir string, settings TreeS
 
 func (p RunPlan) ToArtifactSet() ArtifactSet {
 	metadata := p.Metadata
-	metadata.TreeComputationSource = "mega-phgo-runtime"
+	if NormalizeInferenceProgram(p.Settings.InferenceProgram) == InferenceProgramIQTree3 {
+		metadata.TreeComputationSource = "iqtree3 (MEGA 12.1 alignment)"
+	} else {
+		metadata.TreeComputationSource = "mega-phgo-runtime"
+	}
 	metadata.SequenceKind = p.Kind
 	metadata.ConversionTarget = p.Settings.ConversionTarget
 	metadata.AlignmentMethod = p.Settings.AlignmentMethod
@@ -227,10 +231,12 @@ func BuildFingerprints(records []InputRecord, settings TreeSettings, alignedFAST
 	writeComputeRecordFingerprint(inputDigest, normalizedRecords)
 	writeComputeRecordFingerprint(alignmentDigest, normalizedRecords)
 	alignmentDigest.Write([]byte("\nconversion_target=" + string(settings.ConversionTarget)))
+	alignmentDigest.Write([]byte("\nalignment_program=mega-phgo-runtime"))
 	alignmentDigest.Write([]byte("\nmethod=" + string(settings.AlignmentMethod)))
 	writeSortedMap(alignmentDigest, settings.AlignmentParams)
 
 	treeDigest.Write([]byte(hex.EncodeToString(alignmentDigest.Sum(nil))))
+	treeDigest.Write([]byte("\ninference_program=" + string(settings.InferenceProgram)))
 	treeDigest.Write([]byte("\nmethod=" + string(settings.TreeMethod)))
 	writeSortedMap(treeDigest, settings.TreeParams)
 
@@ -297,6 +303,7 @@ func computationSettingsEqual(a TreeSettings, b TreeSettings) bool {
 	b = NormalizeTreeSettings(b)
 	return a.AlignmentMethod == b.AlignmentMethod &&
 		a.ConversionTarget == b.ConversionTarget &&
+		a.InferenceProgram == b.InferenceProgram &&
 		a.TreeMethod == b.TreeMethod &&
 		reflect.DeepEqual(a.AlignmentParams, b.AlignmentParams) &&
 		reflect.DeepEqual(a.TreeParams, b.TreeParams)

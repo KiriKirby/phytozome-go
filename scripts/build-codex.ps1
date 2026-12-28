@@ -11,6 +11,7 @@ param(
     [switch]$SkipTests,
     [switch]$SkipVet,
     [switch]$SkipBuildCheck,
+    [switch]$UseLocalTreeViewerAssets,
     [switch]$Publish,
     [string]$ReleaseTitle = "",
     [string]$ReleaseNotes = ""
@@ -32,6 +33,12 @@ if ($SkipVet) {
 }
 if ($SkipBuildCheck) {
     $forward.SkipBuildCheck = $true
+}
+if ($UseLocalTreeViewerAssets) {
+    if ($Publish) {
+        throw "UseLocalTreeViewerAssets is only supported for development builds; published builds require the checksum-pinned viewer release."
+    }
+    $forward.UseLocalTreeViewerAssets = $true
 }
 if (-not [string]::IsNullOrWhiteSpace($ReleaseTitle)) {
     $forward.ReleaseTitle = $ReleaseTitle

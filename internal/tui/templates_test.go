@@ -843,6 +843,7 @@ func TestCanvasTreePanelBuildsAlignPageFields(t *testing.T) {
 			AlignmentParams:   map[string]string{},
 			TreeParams:        map[string]string{},
 		},
+		InferencePrograms:  []Choice{{Value: "mega_phgo_12_1", Label: "MEGA 12.1 + PHgo runtime"}, {Value: "iqtree_3", Label: "IQ-TREE 3"}},
 		DisplayNameSources: []Choice{{Value: "label_name", Label: "label_name"}},
 		AlignmentMethods: []CanvasTreeMethod{{
 			ID:    "clustalw",
@@ -899,11 +900,14 @@ func TestCanvasTreePanelBuildsConversionPageFirst(t *testing.T) {
 	if got := primitive.currentPage(); got != 0 {
 		t.Fatalf("default page = %d, want conversion page 0", got)
 	}
-	if len(primitive.fieldsByPage[0]) != 3 {
-		t.Fatalf("mode page fields = %d, want protein/dna target controls plus runtime cleanup", len(primitive.fieldsByPage[0]))
+	if len(primitive.fieldsByPage[0]) != 4 {
+		t.Fatalf("mode page fields = %d, want program, protein/dna target controls, and runtime cleanup", len(primitive.fieldsByPage[0]))
 	}
-	if _, ok := primitive.fieldsByPage[0][0].primitive.(*checkboxModule); !ok {
-		t.Fatal("first mode control should be a protein-mode checkbox")
+	if _, ok := primitive.fieldsByPage[0][0].primitive.(*tview.DropDown); !ok {
+		t.Fatal("first mode control should be the inference-program dropdown")
+	}
+	if _, ok := primitive.fieldsByPage[0][1].primitive.(*checkboxModule); !ok {
+		t.Fatal("second mode control should be a protein-mode checkbox")
 	}
 }
 

@@ -9,6 +9,18 @@ func FormatPHgoLabel(species string, geneID string, labelName string) string {
 	return phgoLabelPart(SpeciesInitials(species)) + "-" + phgoLabelPart(geneID) + " (" + phgoLabelPart(labelName) + ")"
 }
 
+// FormatPHgoLiteLabel mirrors the portable PHgo Lite FASTA head without the
+// leading '>'. Empty identity fields use the same '~' placeholder as export.
+func FormatPHgoLiteLabel(species string, geneID string, labelName string) string {
+	species = phgoLabelPart(strings.TrimSpace(species))
+	geneID = phgoLabelPart(strings.TrimSpace(geneID))
+	labelName = strings.TrimSpace(labelName)
+	if labelName == "" || labelName == "~" {
+		return species + "|" + geneID
+	}
+	return species + "|" + geneID + "(" + labelName + ")"
+}
+
 func FormatYTLabel(species string, geneLocus string, labelName string) string {
 	labelName = strings.TrimSpace(labelName)
 	if labelName == "" {

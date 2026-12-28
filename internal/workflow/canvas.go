@@ -25,6 +25,7 @@ import (
 	"github.com/KiriKirby/phytozome-go/internal/appfs"
 	"github.com/KiriKirby/phytozome-go/internal/export"
 	"github.com/KiriKirby/phytozome-go/internal/fastautil"
+	iqtreemanager "github.com/KiriKirby/phytozome-go/internal/iqtree"
 	"github.com/KiriKirby/phytozome-go/internal/megaphgo"
 	"github.com/KiriKirby/phytozome-go/internal/model"
 	"github.com/KiriKirby/phytozome-go/internal/notifyaudio"
@@ -271,7 +272,20 @@ func (w *BlastWizard) runCanvasMode(ctx context.Context, state canvasLaunchState
 				}
 				continue
 			}
+		case "tree_program_changed":
+			if err := w.ensureCanvasTreeInferenceProgram(ctx, selection.TreeSettings); err != nil {
+				if infoErr := w.showInfo("System tree program", err.Error(), prompt.ErrBackToDatabaseSelection); infoErr != nil {
+					return infoErr
+				}
+			}
+			continue
 		case "open_tree_viewer":
+			if err := w.ensureCanvasTreeInferenceProgram(ctx, selection.TreeSettings); err != nil {
+				if infoErr := w.showInfo("System tree", err.Error(), prompt.ErrBackToDatabaseSelection); infoErr != nil {
+					return infoErr
+				}
+				continue
+			}
 			if err := w.openCanvasTreeViewerWithProgress(ctx, &state, selection.TreeSettings); err != nil {
 				w.collapseCanvasTreePanel()
 				if infoErr := w.showInfo("System tree", err.Error(), prompt.ErrBackToDatabaseSelection); infoErr != nil {
@@ -280,6 +294,12 @@ func (w *BlastWizard) runCanvasMode(ctx context.Context, state canvasLaunchState
 				continue
 			}
 		case "refresh_tree":
+			if err := w.ensureCanvasTreeInferenceProgram(ctx, selection.TreeSettings); err != nil {
+				if infoErr := w.showInfo("System tree", err.Error(), prompt.ErrBackToDatabaseSelection); infoErr != nil {
+					return infoErr
+				}
+				continue
+			}
 			if err := w.ensureCanvasTreeRuntimeWithProgress(ctx, "Preparing system tree refresh", "Checking the bundled MEGA runtime before refreshing the system tree..."); err != nil {
 				if infoErr := w.showInfo("System tree", err.Error(), prompt.ErrBackToDatabaseSelection); infoErr != nil {
 					return infoErr
@@ -498,6 +518,58 @@ func (w *BlastWizard) ensureCanvasTreeRuntimeWithProgress(ctx context.Context, t
 
 func (w *BlastWizard) openCanvasTreeToolsWithProgress(ctx context.Context) error {
 	return w.ensureCanvasTreeRuntimeWithProgress(ctx, "Opening system tree tools", "Checking the bundled MEGA runtime before opening the system tree settings panel.")
+}
+
+func (w *BlastWizard) ensureCanvasTreeInferenceProgram(ctx context.Context, settings phylo.TreeSettings) error {
+	settings = phylo.NormalizeTreeSettings(settings)
+	if settings.InferenceProgram != phylo.InferenceProgramIQTree3 {
+		return nil
+	}
+	status, checkErr := iqtreemanager.CheckLatest(ctx)
+	if checkErr != nil {
+		if status.Installed {
+			return nil
+		}
+		return fmt.Errorf("check IQ-TREE 3 release: %w", checkErr)
+	}
+	if status.Installed && !status.UpdateAvailable {
+		return nil
+	}
+	latestVersion := strings.TrimPrefix(status.Latest.Tag, "v")
+	if w.suppressTaskModals {
+		if status.Installed {
+			return nil
+		}
+		return fmt.Errorf("IQ-TREE %s is not installed", latestVersion)
+	}
+	action, err := w.prompt.IQTreeInstallAction(status.InstalledVersion, latestVersion, status.UpdateAvailable)
+	if err != nil {
+		return err
+	}
+	if action != "install" {
+		if status.Installed {
+			return nil
+		}
+		return fmt.Errorf("IQ-TREE 3 download was postponed; select Download when ready before refreshing the tree")
+	}
+	_, err = tui.RunProgressTaskValueContext(tui.TaskPage{
+		Path:        w.tuiPath("Startup", "Explore", "Canvas", "Tree tools", "IQ-TREE 3"),
+		Title:       "Installing IQ-TREE " + latestVersion,
+		Description: "Downloading, extracting, and verifying the official IQ-TREE 3 release for this operating system.",
+		Initial:     "Preparing IQ-TREE 3 download...",
+		Total:       3,
+		CancelError: prompt.ErrBackToRowSelection,
+	}, func(taskCtx context.Context, update func(int, string)) (struct{}, error) {
+		progress := safeProgress(update)
+		progress(0, "Preparing IQ-TREE 3 download...")
+		_, installErr := iqtreemanager.Install(taskCtx, status.Latest, status.Asset, func(message string) { progress(1, message) })
+		if installErr != nil {
+			return struct{}{}, installErr
+		}
+		progress(3, "IQ-TREE "+latestVersion+" is ready.")
+		return struct{}{}, nil
+	})
+	return err
 }
 
 func (w *BlastWizard) openCanvasTreeViewerWithProgress(ctx context.Context, state *canvasLaunchState, settings phylo.TreeSettings) error {
@@ -1131,7 +1203,12 @@ func (w *BlastWizard) reuseLastCanvasTreePlan(plan phylo.RunPlan, records []phyl
 	if candidate.Fingerprints.Alignment != last.Fingerprints.Alignment || candidate.Fingerprints.Tree != last.Fingerprints.Tree {
 		return phylo.RunResult{}, false, nil
 	}
-	candidate = phylo.AttachRuntimeAudit(candidate, "mega-phgo-runtime/reused", now)
+	candidate.Metadata.AnalysisDetails = append([]phylo.AnalysisDetailGroup(nil), last.Metadata.AnalysisDetails...)
+	runtimeName := "mega-phgo-runtime/reused"
+	if phylo.NormalizeInferenceProgram(candidate.Settings.InferenceProgram) == phylo.InferenceProgramIQTree3 {
+		runtimeName = "iqtree3/reused"
+	}
+	candidate = phylo.AttachRuntimeAudit(candidate, runtimeName, now)
 	if err := candidate.ToArtifactSet().Write(); err != nil {
 		return phylo.RunResult{}, false, err
 	}
@@ -1860,6 +1937,7 @@ func canvasTreeTableValues(row model.CanvasRow, fallback string) map[string]stri
 		"blast_geneid":      canvasRowColumnValue(row, "source_gene_id", fallback),
 	}
 	values[phylo.PHgoDisplayNameSource] = phylo.FormatPHgoLabel(values["species"], values["geneid"], values["label_name"])
+	values[phylo.PHgoLiteDisplayNameSource] = phylo.FormatPHgoLiteLabel(values["species"], values["geneid"], values["label_name"])
 	values[phylo.YTDisplayNameSource] = phylo.FormatYTLabel(values["species"], values["geneid"], values["label_name"])
 	values[phylo.YTV2DisplayNameSource] = phylo.FormatYTV2Label(values["species"], values["geneid"], values["label_name"])
 	if phgoAlias := canvasRowColumnValue(row, "phgo_alias", fallback); phgoAlias != "" {
@@ -1971,6 +2049,12 @@ func canvasRowColumnValue(row model.CanvasRow, columnID string, fallback string)
 	switch columnID {
 	case phylo.PHgoDisplayNameSource:
 		return phylo.FormatPHgoLabel(
+			canvasRowColumnValue(row, "species", fallback),
+			canvasRowColumnValue(row, "gene_id", fallback),
+			canvasRowColumnValue(row, "label_name", fallback),
+		)
+	case phylo.PHgoLiteDisplayNameSource:
+		return phylo.FormatPHgoLiteLabel(
 			canvasRowColumnValue(row, "species", fallback),
 			canvasRowColumnValue(row, "gene_id", fallback),
 			canvasRowColumnValue(row, "label_name", fallback),
@@ -3000,7 +3084,7 @@ func canvasTreeDisplayNameFromSource(row model.CanvasRow, fallback string, sourc
 		}
 	}
 	sourceColumn = strings.TrimSpace(sourceColumn)
-	if sourceColumn == phylo.PHgoDisplayNameSource || sourceColumn == phylo.YTDisplayNameSource || sourceColumn == phylo.YTV2DisplayNameSource {
+	if sourceColumn == phylo.PHgoDisplayNameSource || sourceColumn == phylo.PHgoLiteDisplayNameSource || sourceColumn == phylo.YTDisplayNameSource || sourceColumn == phylo.YTV2DisplayNameSource {
 		if value := strings.TrimSpace(values[sourceColumn]); value != "" {
 			return value
 		}

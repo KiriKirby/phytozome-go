@@ -186,8 +186,15 @@ It contains:
 - Newick tree where leaves are stable taxon IDs
 - aligned FASTA with matching stable IDs when available
 - metadata mapping stable IDs to `display_name`
+- grouped `analysis_details` containing the complete inference audit
 
 The viewer reads final `display_name` values from metadata. It must not choose labels independently from Newick leaf names.
+
+The File tab's Analysis > Details sidebar renders `analysis_details` and copies
+the complete text. Both MEGA and IQ-TREE runs provide normalized settings,
+requests, responses, commands, versions, fingerprints, and available runtime
+reports/logs. IQ-TREE runs additionally retain the MEGA alignment-stage audit
+and IQ-TREE model-selection report.
 
 Reactree-facing labels may be sanitized at the viewer adapter boundary because Newick and FASTA headers cannot safely carry arbitrary punctuation or whitespace. That transformation is preview/export-side only: it must be deterministic, collision-safe, and applied identically to the Newick leaves and aligned FASTA headers. The stable taxon IDs and metadata remain the source of truth for snapshot restore and future rerendering.
 

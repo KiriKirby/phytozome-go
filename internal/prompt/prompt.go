@@ -6020,6 +6020,10 @@ func (p *Prompter) canvasTreePreviewAvailable() bool {
 }
 
 func buildCanvasTreePanel(items []tui.BlastRunItem, canvasItems []model.CanvasItem, settings phylo.TreeSettings, state tui.CanvasTreePanelState, previewAvailable ...bool) tui.CanvasTreePanel {
+	inferencePrograms := []tui.Choice{
+		{Value: string(phylo.InferenceProgramMega), Label: "MEGA 12.1 + PHgo runtime v20261210"},
+		{Value: string(phylo.InferenceProgramIQTree3), Label: "IQ-TREE 3 (official iqtree3 release)"},
+	}
 	displayNames := make([]tui.Choice, 0, 16)
 	if len(items) > 0 || len(canvasItems) > 0 {
 		for _, column := range canvasDefaultFixedColumns() {
@@ -6030,13 +6034,17 @@ func buildCanvasTreePanel(items []tui.BlastRunItem, canvasItems []model.CanvasIt
 			displayNames = append(displayNames, tui.Choice{Value: id, Label: firstNonEmptyText(strings.TrimSpace(column.Header), id)})
 		}
 		displayNames = append(displayNames, tui.Choice{Value: phylo.PHgoDisplayNameSource, Label: "PHgo label format"})
+		displayNames = append(displayNames, tui.Choice{Value: phylo.PHgoLiteDisplayNameSource, Label: "PHgo Lite label format"})
 		displayNames = append(displayNames, tui.Choice{Value: phylo.YTDisplayNameSource, Label: "YT label format"})
 		displayNames = append(displayNames, tui.Choice{Value: phylo.YTV2DisplayNameSource, Label: "YT v2 label format"})
 	}
 	if len(displayNames) == 0 {
-		displayNames = append(displayNames, tui.Choice{Value: phylo.DefaultDisplayNameSource, Label: "label_name"})
+		displayNames = append(displayNames, tui.Choice{Value: phylo.DefaultDisplayNameSource, Label: "PHgo Lite label format"})
 	}
 	inputSequenceKind := canvasTreePanelSequenceKind(canvasItems)
+	if strings.TrimSpace(state.InferenceProgram) != "" {
+		settings.InferenceProgram = phylo.InferenceProgram(state.InferenceProgram)
+	}
 	settings = treeSettingsWithPanelConversionState(settings, state)
 	sequenceKind := canvasTreeTargetSequenceKind(settings)
 	settings = phylo.NormalizeTreeSettingsForKind(settings, sequenceKind)
@@ -6044,13 +6052,21 @@ func buildCanvasTreePanel(items []tui.BlastRunItem, canvasItems []model.CanvasIt
 		string(phylo.ConversionTargetProtein): canvasTreeAlignmentMethodsForKind(phylo.SequenceProtein, settings.AlignmentParams),
 		string(phylo.ConversionTargetDNA):     canvasTreeAlignmentMethodsForKind(phylo.SequenceNucleotide, settings.AlignmentParams),
 	}
-	treeByTarget := map[string][]tui.CanvasTreeMethod{
-		string(phylo.ConversionTargetProtein): canvasTreeTreeMethodsForKind(phylo.SequenceProtein, settings.TreeParams),
-		string(phylo.ConversionTargetDNA):     canvasTreeTreeMethodsForKind(phylo.SequenceNucleotide, settings.TreeParams),
+	treeByProgramTarget := map[string]map[string][]tui.CanvasTreeMethod{
+		string(phylo.InferenceProgramMega): {
+			string(phylo.ConversionTargetProtein): canvasTreeTreeMethodsForKindAndProgram(phylo.SequenceProtein, phylo.InferenceProgramMega, settings.TreeParams),
+			string(phylo.ConversionTargetDNA):     canvasTreeTreeMethodsForKindAndProgram(phylo.SequenceNucleotide, phylo.InferenceProgramMega, settings.TreeParams),
+		},
+		string(phylo.InferenceProgramIQTree3): {
+			string(phylo.ConversionTargetProtein): canvasTreeTreeMethodsForKindAndProgram(phylo.SequenceProtein, phylo.InferenceProgramIQTree3, settings.TreeParams),
+			string(phylo.ConversionTargetDNA):     canvasTreeTreeMethodsForKindAndProgram(phylo.SequenceNucleotide, phylo.InferenceProgramIQTree3, settings.TreeParams),
+		},
 	}
+	treeByTarget := treeByProgramTarget[string(settings.InferenceProgram)]
 	alignmentMethods := alignmentByTarget[string(settings.ConversionTarget)]
 	treeMethods := treeByTarget[string(settings.ConversionTarget)]
 	hadPanelState := state.EnabledEver || state.Expanded || state.Focused || state.CurrentControl != 0 ||
+		strings.TrimSpace(state.InferenceProgram) != "" ||
 		strings.TrimSpace(state.DisplayNameSource) != "" ||
 		strings.TrimSpace(state.ConversionTarget) != "" ||
 		strings.TrimSpace(state.AlignmentMethod) != "" ||
@@ -6059,6 +6075,9 @@ func buildCanvasTreePanel(items []tui.BlastRunItem, canvasItems []model.CanvasIt
 		len(state.TreeParams) > 0
 	if state.DisplayNameSource == "" {
 		state.DisplayNameSource = settings.DisplayNameSource
+	}
+	if strings.TrimSpace(state.InferenceProgram) == "" {
+		state.InferenceProgram = string(settings.InferenceProgram)
 	}
 	if strings.TrimSpace(state.ConversionTarget) == "" {
 		state.ConversionTarget = string(settings.ConversionTarget)
@@ -6084,23 +6103,39 @@ func buildCanvasTreePanel(items []tui.BlastRunItem, canvasItems []model.CanvasIt
 	if state.TreeParams == nil {
 		state.TreeParams = cloneStringMap(settings.TreeParams)
 	}
+	treeDefaults := map[string]map[string]string{}
+	for _, program := range []phylo.InferenceProgram{phylo.InferenceProgramMega, phylo.InferenceProgramIQTree3} {
+		for _, kind := range []phylo.SequenceKind{phylo.SequenceProtein, phylo.SequenceNucleotide} {
+			for _, def := range phylo.TreeDefinitionsForKindAndProgram(kind, program) {
+				treeDefaults[def.ID] = phylo.DefaultParams(def)
+			}
+		}
+	}
+	extraPages := canvasTreeIQTreeExtraPages(sequenceKind, settings.InferenceProgram, state.TreeParams)
 	state.EnabledEver = state.EnabledEver || len(items) > 0
 	hasPreview := len(previewAvailable) > 0 && previewAvailable[0]
 	return tui.CanvasTreePanel{
-		Available:          len(items) > 0,
-		PreviewAvailable:   hasPreview,
-		State:              state,
-		DisplayNameSources: displayNames,
-		AlignmentMethods:   alignmentMethods,
-		TreeMethods:        treeMethods,
-		AlignmentByTarget:  alignmentByTarget,
-		TreeByTarget:       treeByTarget,
-		Status:             canvasTreePanelStatus(inputSequenceKind, sequenceKind),
+		Available:           len(items) > 0,
+		PreviewAvailable:    hasPreview,
+		State:               state,
+		InferencePrograms:   inferencePrograms,
+		DisplayNameSources:  displayNames,
+		AlignmentMethods:    alignmentMethods,
+		TreeMethods:         treeMethods,
+		AlignmentByTarget:   alignmentByTarget,
+		TreeByTarget:        treeByTarget,
+		TreeByProgramTarget: treeByProgramTarget,
+		TreeDefaultParams:   treeDefaults,
+		ExtraTreePages:      extraPages,
+		Status:              canvasTreePanelStatus(inputSequenceKind, sequenceKind, settings.InferenceProgram),
 	}
 }
 
 func treeSettingsWithPanelConversionState(settings phylo.TreeSettings, state tui.CanvasTreePanelState) phylo.TreeSettings {
 	settings = phylo.NormalizeTreeSettings(settings)
+	if strings.TrimSpace(state.InferenceProgram) != "" {
+		settings.InferenceProgram = phylo.InferenceProgram(strings.TrimSpace(state.InferenceProgram))
+	}
 	if strings.TrimSpace(state.ConversionTarget) != "" {
 		settings.ConversionTarget = phylo.ConversionTarget(strings.TrimSpace(state.ConversionTarget))
 	}
@@ -6129,23 +6164,55 @@ func canvasTreeAlignmentMethodsForKind(kind phylo.SequenceKind, params map[strin
 	return methods
 }
 
-func canvasTreeTreeMethodsForKind(kind phylo.SequenceKind, params map[string]string) []tui.CanvasTreeMethod {
-	defs := phylo.TreeDefinitionsForKind(kind)
+func canvasTreeTreeMethodsForKindAndProgram(kind phylo.SequenceKind, program phylo.InferenceProgram, params map[string]string) []tui.CanvasTreeMethod {
+	defs := phylo.TreeDefinitionsForKindAndProgram(kind, program)
 	methods := make([]tui.CanvasTreeMethod, 0, len(defs))
 	for _, def := range defs {
 		current := map[string]string(nil)
 		if paramsApplyToMethod(def, params) {
 			current = params
 		}
+		if phylo.NormalizeInferenceProgram(program) == phylo.InferenceProgramIQTree3 {
+			groups := phylo.IQTreeParameterGroups(kind)
+			if len(groups) > 0 {
+				def.Parameters = append([]phylo.ParameterDefinition(nil), groups[0].Parameters...)
+			}
+		}
 		methods = append(methods, canvasTreeMethodFromDefinition(def, current))
 	}
 	return methods
 }
 
-func canvasTreePanelStatus(inputKind phylo.SequenceKind, targetKind phylo.SequenceKind) string {
+func canvasTreeIQTreeExtraPages(kind phylo.SequenceKind, program phylo.InferenceProgram, params map[string]string) []tui.CanvasTreeSettingsPage {
+	if phylo.NormalizeInferenceProgram(program) != phylo.InferenceProgramIQTree3 {
+		return nil
+	}
+	groups := phylo.IQTreeParameterGroups(kind)
+	if len(groups) <= 1 {
+		return nil
+	}
+	pages := make([]tui.CanvasTreeSettingsPage, 0, len(groups)-1)
+	for _, group := range groups[1:] {
+		converted := make([]tui.CanvasTreeParameter, 0, len(group.Parameters))
+		for _, param := range group.Parameters {
+			value := param.Default
+			if stored, ok := params[param.ID]; ok {
+				value = stored
+			}
+			converted = append(converted, tui.CanvasTreeParameter{ID: param.ID, Label: param.Label, Kind: string(param.Kind), Value: value, Default: param.Default, Options: append([]string(nil), param.Options...), ReadOnly: param.ReadOnly, Section: param.Kind == phylo.ParameterSection, Min: param.Min, Max: param.Max, Increment: param.Increment, Precision: param.Precision})
+		}
+		pages = append(pages, tui.CanvasTreeSettingsPage{ID: group.ID, Title: group.Label, Parameters: converted})
+	}
+	return pages
+}
+
+func canvasTreePanelStatus(inputKind phylo.SequenceKind, targetKind phylo.SequenceKind, program phylo.InferenceProgram) string {
 	target := "protein"
 	if targetKind == phylo.SequenceNucleotide {
 		target = "DNA"
+	}
+	if phylo.NormalizeInferenceProgram(program) == phylo.InferenceProgramIQTree3 {
+		return fmt.Sprintf("MEGA 12.1 prepares the %s alignment; IQ-TREE 3 performs tree inference and returns its full model/search audit to Reactree.", target)
 	}
 	switch inputKind {
 	case phylo.SequenceNucleotide:
@@ -6296,6 +6363,7 @@ func canvasTreeMethodFromDefinition(def phylo.MethodDefinition, current map[stri
 
 func treeSettingsFromPanel(panel tui.CanvasTreePanelState) phylo.TreeSettings {
 	return phylo.NormalizeTreeSettings(phylo.TreeSettings{
+		InferenceProgram:       phylo.InferenceProgram(strings.TrimSpace(panel.InferenceProgram)),
 		DisplayNameSource:      strings.TrimSpace(panel.DisplayNameSource),
 		ConversionTarget:       phylo.ConversionTarget(strings.TrimSpace(panel.ConversionTarget)),
 		ConversionSkipUnselect: panel.ConversionSkipUnselect,
@@ -7644,6 +7712,34 @@ func (p *Prompter) TreeRuntimeInstallAction(description string) (string, error) 
 		return result.Value, nil
 	}
 	return "", ErrDialogClosed
+}
+
+// IQTreeInstallAction asks before downloading or updating the optional official
+// IQ-TREE 3 release selected by the user.
+func (p *Prompter) IQTreeInstallAction(installedVersion string, latestVersion string, update bool) (string, error) {
+	title := "Download IQ-TREE 3?"
+	message := fmt.Sprintf("IQ-TREE %s is required for the selected tree-inference program. Download the official release for this operating system now?", latestVersion)
+	confirm := "Download"
+	if update {
+		title = "Update IQ-TREE 3?"
+		message = fmt.Sprintf("IQ-TREE %s is installed and IQ-TREE %s is available. Update the PHgo-managed copy now?", installedVersion, latestVersion)
+		confirm = "Update"
+	}
+	result, err := tui.RunActionModalPage(tui.ActionModalPage{
+		Path:         p.tuiPath("Startup", "Canvas", "Tree tools", "IQ-TREE 3"),
+		Title:        title,
+		Message:      message,
+		Actions:      []tui.Action{{Value: "later", Label: "Later"}},
+		ConfirmText:  confirm,
+		ConfirmValue: "install",
+	})
+	if err != nil {
+		return "", err
+	}
+	if result.Value == "" {
+		return "later", nil
+	}
+	return result.Value, nil
 }
 
 func parseKeywordIdentityValues(lines []string) []string {

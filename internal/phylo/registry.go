@@ -64,6 +64,9 @@ func MethodDefinitionForAlignmentKind(method AlignmentMethod, kind SequenceKind)
 }
 
 func MethodDefinitionForTree(method TreeMethod) (MethodDefinition, bool) {
+	if method == TreeIQTree3 {
+		return IQTreeMethodDefinition(SequenceUnknown), true
+	}
 	for _, def := range TreeDefinitions() {
 		if def.ID == string(method) {
 			return def, true
@@ -73,6 +76,9 @@ func MethodDefinitionForTree(method TreeMethod) (MethodDefinition, bool) {
 }
 
 func MethodDefinitionForTreeKind(method TreeMethod, kind SequenceKind) (MethodDefinition, bool) {
+	if method == TreeIQTree3 {
+		return IQTreeMethodDefinition(kind), true
+	}
 	for _, def := range TreeDefinitions() {
 		if def.ID == string(method) && MethodSupportsKind(def, kind) {
 			return def, true
@@ -87,6 +93,22 @@ func AlignmentDefinitionsForKind(kind SequenceKind) []MethodDefinition {
 
 func TreeDefinitionsForKind(kind SequenceKind) []MethodDefinition {
 	return methodDefinitionsForKind(TreeDefinitions(), kind)
+}
+
+func TreeDefinitionsForKindAndProgram(kind SequenceKind, program InferenceProgram) []MethodDefinition {
+	if NormalizeInferenceProgram(program) == InferenceProgramIQTree3 {
+		return []MethodDefinition{IQTreeMethodDefinition(kind)}
+	}
+	return TreeDefinitionsForKind(kind)
+}
+
+func NormalizeInferenceProgram(program InferenceProgram) InferenceProgram {
+	switch strings.ToLower(strings.TrimSpace(string(program))) {
+	case "iqtree", "iq-tree", "iqtree3", "iq-tree3", string(InferenceProgramIQTree3):
+		return InferenceProgramIQTree3
+	default:
+		return InferenceProgramMega
+	}
 }
 
 func methodDefinitionsForKind(defs []MethodDefinition, kind SequenceKind) []MethodDefinition {
@@ -137,6 +159,7 @@ func NormalizeTreeSettings(settings TreeSettings) TreeSettings {
 	if strings.TrimSpace(settings.DisplayNameSource) == "" {
 		settings.DisplayNameSource = DefaultDisplayNameSource
 	}
+	settings.InferenceProgram = NormalizeInferenceProgram(settings.InferenceProgram)
 	if !settings.ShowCanvasCoordinatesSet {
 		settings.ShowCanvasCoordinates = false
 		settings.ShowCanvasCoordinatesSet = true
@@ -155,7 +178,9 @@ func NormalizeTreeSettings(settings TreeSettings) TreeSettings {
 	if strings.TrimSpace(string(settings.AlignmentMethod)) == "" {
 		settings.AlignmentMethod = DefaultAlignmentMethod
 	}
-	if strings.TrimSpace(string(settings.TreeMethod)) == "" {
+	if settings.InferenceProgram == InferenceProgramIQTree3 {
+		settings.TreeMethod = TreeIQTree3
+	} else if strings.TrimSpace(string(settings.TreeMethod)) == "" || settings.TreeMethod == TreeIQTree3 {
 		settings.TreeMethod = DefaultTreeMethod
 	}
 	if alignDef, ok := MethodDefinitionForAlignment(settings.AlignmentMethod); ok {
@@ -202,7 +227,11 @@ func NormalizeTreeSettingsForKind(settings TreeSettings, kind SequenceKind) Tree
 			settings.AlignmentParams = mergeDefaultParams(alignDef, originalAlignmentParams)
 		}
 	}
-	if treeDef, ok := MethodDefinitionForTreeKind(settings.TreeMethod, kind); ok {
+	if settings.InferenceProgram == InferenceProgramIQTree3 {
+		treeDef := IQTreeMethodDefinition(kind)
+		settings.TreeMethod = TreeIQTree3
+		settings.TreeParams = mergeDefaultParams(treeDef, settings.TreeParams)
+	} else if treeDef, ok := MethodDefinitionForTreeKind(settings.TreeMethod, kind); ok {
 		previousMethod := settings.TreeMethod
 		settings.TreeMethod = TreeMethod(strings.TrimSpace(treeDef.ID))
 		if !strings.EqualFold(strings.TrimSpace(string(previousMethod)), strings.TrimSpace(treeDef.ID)) || !paramsMatchDefinition(treeDef, settings.TreeParams) {

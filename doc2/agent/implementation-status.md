@@ -21,6 +21,11 @@ in the [component registry](../components/README.md).
 
 - Windows amd64 and Linux amd64 releases include the PHgo MEGA runtime and
   runtime-owned MUSCLE binary.
+- IQ-TREE 3 is an optional managed upstream release. Selection checks the
+  latest GitHub release and supports official Windows amd64, Linux amd64/arm64,
+  and macOS amd64/arm64 assets. Tree computation still requires a supported
+  MEGA alignment runtime, so this does not remove the current macOS alignment
+  boundary.
 - macOS system-tree computation remains unsupported until a matching native
   runtime is published.
 - The Linux archive includes a `phytozome-go.desktop` entry, a shell launcher,

@@ -3,13 +3,22 @@ package phylo
 import "time"
 
 const (
-	PHgoDisplayNameSource    = "phgo_label_format"
-	YTDisplayNameSource      = "yt_label_format"
-	YTV2DisplayNameSource    = "yt_v2_label_format"
-	DefaultDisplayNameSource = "head"
-	DefaultAlignmentMethod   = AlignmentClustalW
-	DefaultTreeMethod        = TreeNeighborJoining
-	DefaultConversionTarget  = ConversionTargetProtein
+	PHgoDisplayNameSource     = "phgo_label_format"
+	PHgoLiteDisplayNameSource = "phgo_lite_label_format"
+	YTDisplayNameSource       = "yt_label_format"
+	YTV2DisplayNameSource     = "yt_v2_label_format"
+	DefaultDisplayNameSource  = PHgoLiteDisplayNameSource
+	DefaultAlignmentMethod    = AlignmentClustalW
+	DefaultTreeMethod         = TreeNeighborJoining
+	DefaultConversionTarget   = ConversionTargetProtein
+	DefaultInferenceProgram   = InferenceProgramMega
+)
+
+type InferenceProgram string
+
+const (
+	InferenceProgramMega    InferenceProgram = "mega_phgo_12_1"
+	InferenceProgramIQTree3 InferenceProgram = "iqtree_3"
 )
 
 type AlignmentMethod string
@@ -29,6 +38,7 @@ const (
 	TreeUPGMA             TreeMethod = "upgma"
 	TreeMaximumLikelihood TreeMethod = "maximum_likelihood"
 	TreeMaximumParsimony  TreeMethod = "maximum_parsimony"
+	TreeIQTree3           TreeMethod = "iqtree3_inference"
 )
 
 type SequenceKind string
@@ -47,6 +57,7 @@ const (
 )
 
 type TreeSettings struct {
+	InferenceProgram         InferenceProgram  `json:"inference_program,omitempty"`
 	DisplayNameSource        string            `json:"display_name_source"`
 	ShowCanvasCoordinates    bool              `json:"show_canvas_coordinates"`
 	ShowCanvasCoordinatesSet bool              `json:"show_canvas_coordinates_set,omitempty"`
@@ -94,6 +105,7 @@ type MethodDefinition struct {
 
 func DefaultTreeSettings() TreeSettings {
 	return TreeSettings{
+		InferenceProgram:         DefaultInferenceProgram,
 		DisplayNameSource:        DefaultDisplayNameSource,
 		ShowCanvasCoordinates:    false,
 		ShowCanvasCoordinatesSet: true,
@@ -123,18 +135,29 @@ type InputRecord struct {
 }
 
 type Metadata struct {
-	SchemaVersion         int               `json:"schema_version"`
-	GeneratedAt           time.Time         `json:"generated_at"`
-	DisplayNameSource     string            `json:"display_name_source"`
-	TreeComputationSource string            `json:"tree_computation_source,omitempty"`
-	SequenceKind          SequenceKind      `json:"sequence_kind,omitempty"`
-	ConversionTarget      ConversionTarget  `json:"conversion_target,omitempty"`
-	AlignmentMethod       AlignmentMethod   `json:"alignment_method,omitempty"`
-	TreeMethod            TreeMethod        `json:"tree_method,omitempty"`
-	AlignmentParams       map[string]string `json:"alignment_params,omitempty"`
-	TreeParams            map[string]string `json:"tree_params,omitempty"`
-	TreeCount             int               `json:"tree_count,omitempty"`
-	Records               []InputRecord     `json:"records"`
+	SchemaVersion         int                   `json:"schema_version"`
+	GeneratedAt           time.Time             `json:"generated_at"`
+	DisplayNameSource     string                `json:"display_name_source"`
+	TreeComputationSource string                `json:"tree_computation_source,omitempty"`
+	SequenceKind          SequenceKind          `json:"sequence_kind,omitempty"`
+	ConversionTarget      ConversionTarget      `json:"conversion_target,omitempty"`
+	AlignmentMethod       AlignmentMethod       `json:"alignment_method,omitempty"`
+	TreeMethod            TreeMethod            `json:"tree_method,omitempty"`
+	AlignmentParams       map[string]string     `json:"alignment_params,omitempty"`
+	TreeParams            map[string]string     `json:"tree_params,omitempty"`
+	TreeCount             int                   `json:"tree_count,omitempty"`
+	AnalysisDetails       []AnalysisDetailGroup `json:"analysis_details,omitempty"`
+	Records               []InputRecord         `json:"records"`
+}
+
+type AnalysisDetailGroup struct {
+	Title   string                `json:"title"`
+	Entries []AnalysisDetailEntry `json:"entries"`
+}
+
+type AnalysisDetailEntry struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 type MSASelectionRow struct {

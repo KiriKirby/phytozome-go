@@ -16,6 +16,15 @@ func TestFormatPHgoLabelFillsMissingPartsWithTilde(t *testing.T) {
 	}
 }
 
+func TestFormatPHgoLiteLabelMatchesPortableHeaderGrammar(t *testing.T) {
+	if got := FormatPHgoLiteLabel("Oryza sativa", "Os08g14760", "Os4CL1"); got != "Oryza sativa|Os08g14760(Os4CL1)" {
+		t.Fatalf("PHgo Lite label = %q", got)
+	}
+	if got := FormatPHgoLiteLabel("", "", ""); got != "~|~" {
+		t.Fatalf("empty PHgo Lite label = %q", got)
+	}
+}
+
 func TestFormatYTLabelUsesGeneLocusSpeciesInitialsAndLabelName(t *testing.T) {
 	tests := []struct {
 		name      string

@@ -80,7 +80,7 @@ interpretation and appropriate downstream validation.
 | **Result review** | Selectable keyword and BLAST tables, multi-run BLAST review, detailed fields, complete aliases in details/exports, and biologically explicit identifiers. |
 | **Symbol names** | Validated prebuilt `symbolname.pgd` installation and local alias ranking from structured source metadata. A missing match remains blank; the application does not invent a name. |
 | **Canvas** | A curated sequence workspace combining FASTA imports, keyword rows, and BLAST rows for export, tree analysis, and MSA. |
-| **Phylogenetics** | Windows-amd64 system-tree workflow using the bundled `mega-phgo-runtime`, with MEGA-backed alignment/inference, Reactree preview, and shared Canvas state. |
+| **Phylogenetics** | MEGA 12.1 or managed IQ-TREE 3 inference, MEGA-backed alignment, PHgo Lite labels, complete run auditing, Reactree preview, and shared Canvas state on supported packaged platforms. |
 | **MSA** | A local JalviewJS-based alignment workspace after a successful Canvas tree refresh, with durable MSA state and PHgo-owned SVG/PNG/PDF image export. |
 | **Reproducibility** | XLSX, FASTA, PDF report, and `.pgo` session-snapshot output; snapshots preserve workflow state and selected generated artifacts rather than silently rerunning a search. |
 
@@ -201,9 +201,10 @@ each hit retains its own independent label information.
 
 Add selected keyword/BLAST rows or FASTA records to **Canvas**. Canvas maintains
 the source context, sequence availability, selection state, and display names.
-Export selected rows as FASTA or save a `.pgo` snapshot. On Windows amd64, open
-the system-tree panel, choose a target/method, and refresh to generate a shared
-tree and MSA payload for the local browser viewers.
+Export selected rows as FASTA or save a `.pgo` snapshot. On a packaged platform
+with the MEGA runtime, open the system-tree panel, choose MEGA or IQ-TREE 3,
+then refresh to generate a shared tree and MSA payload. IQ-TREE is downloaded
+from its official release only after confirmation and uses MEGA alignment.
 
 ## Scientific workflow
 
@@ -251,7 +252,9 @@ The system-tree workflow is intentionally bounded:
 - phytozome GO does not reverse-translate, infer sequence type from letters, or
   biologically repair input before the runtime executes it;
 - Reactree owns tree rendering and interaction; the MSA viewer is a local
-  JalviewJS workspace backed by the shared Canvas artifacts.
+  JalviewJS workspace backed by the shared Canvas artifacts;
+- Reactree's File → Analysis → Details pane exposes and copies the full MEGA or
+  IQ-TREE program, settings, model-selection, request/response, and log audit.
 
 macOS system-tree computation reports unsupported rather than downloading a
 substitute runtime. Linux packages include a clickable `phytozome-go.desktop`
@@ -368,6 +371,9 @@ go build ./...
 
 # Windows development bundle and tests (writes only beneath bin\).
 powershell -ExecutionPolicy Bypass -File .\scripts\build-codex.ps1
+
+# Coordinated local viewer development; never allowed with -Publish.
+powershell -ExecutionPolicy Bypass -File .\scripts\build-codex.ps1 -UseLocalTreeViewerAssets
 
 # Full cross-platform release packaging.
 powershell -ExecutionPolicy Bypass -File .\scripts\build-codex.ps1 -Publish

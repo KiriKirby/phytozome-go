@@ -10,7 +10,8 @@ param(
     [string]$WezTermVersion = "main",
     [switch]$SkipTests,
     [switch]$SkipVet,
-    [switch]$SkipBuildCheck
+    [switch]$SkipBuildCheck,
+    [switch]$UseLocalTreeViewerAssets
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,11 +46,18 @@ try {
     New-Item -ItemType Directory -Force -Path $resolvedBin | Out-Null
     Set-Content -LiteralPath (Join-Path $resolvedBin "dev-build.txt") -Value $BuildVersion -Encoding ASCII
 
-    Invoke-Checked "Pinned browser component releases" {
-        powershell -NoProfile -ExecutionPolicy Bypass -File scripts\prepare-tree-viewer-release.ps1
-        if ($LASTEXITCODE -ne 0) { throw "Could not prepare tree viewer assets." }
-        powershell -NoProfile -ExecutionPolicy Bypass -File scripts\prepare-jalviewjs-release.ps1
-        if ($LASTEXITCODE -ne 0) { throw "Could not prepare JalviewJS assets." }
+    Invoke-Checked "Browser component assets" {
+        if ($UseLocalTreeViewerAssets) {
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-tree-viewer-assets.ps1
+            if ($LASTEXITCODE -ne 0) { throw "Local tree viewer assets are incomplete." }
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts\verify-jalviewjs-assets.ps1
+            if ($LASTEXITCODE -ne 0) { throw "Local JalviewJS assets are incomplete." }
+        } else {
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts\prepare-tree-viewer-release.ps1
+            if ($LASTEXITCODE -ne 0) { throw "Could not prepare tree viewer assets." }
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts\prepare-jalviewjs-release.ps1
+            if ($LASTEXITCODE -ne 0) { throw "Could not prepare JalviewJS assets." }
+        }
     }
 
     if (-not $SkipTests) {
@@ -63,7 +71,15 @@ try {
     }
 
     Invoke-Checked "Windows WezTerm dev bundle" {
-        powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package-windows-wezterm.ps1 -Version $WezTermVersion -BuildVersion $BuildVersion -SkipZip
+        $packageArgs = @{
+            Version = $WezTermVersion
+            BuildVersion = $BuildVersion
+            SkipZip = $true
+        }
+        if ($UseLocalTreeViewerAssets) {
+            $packageArgs.UseLocalTreeViewerAssets = $true
+        }
+        & scripts\package-windows-wezterm.ps1 @packageArgs
     }
 } finally {
     Pop-Location

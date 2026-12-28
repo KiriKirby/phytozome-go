@@ -114,6 +114,15 @@ func (r MegaPHGORuntime) Run(ctx context.Context, plan RunPlan) (RunResult, erro
 	responseJSON, _ := json.MarshalIndent(response, "", "  ")
 	finalPlan.RuntimeRequest = string(requestJSON)
 	finalPlan.RuntimeResponse = string(responseJSON)
+	extra := []AnalysisDetailGroup{
+		{Title: "MEGA runtime logs", Entries: []AnalysisDetailEntry{
+			{Name: "Runtime summary", Value: readTextBestEffort(filepath.Join(plan.BaseDir, "runtime-summary.txt"))},
+			{Name: "Runtime log", Value: readTextBestEffort(filepath.Join(plan.BaseDir, "runtime.log"))},
+			{Name: "Standard output", Value: readTextBestEffort(stdoutPath)},
+			{Name: "Standard error", Value: readTextBestEffort(stderrPath)},
+		}},
+	}
+	finalPlan.Metadata.AnalysisDetails = BuildAnalysisDetails(finalPlan, "MEGA 12.1 PHgo runtime", "MEGA 12.1 / component v20261210", []string{preparedExe, requestPath}, extra)
 	if err := finalPlan.ToArtifactSet().Write(); err != nil {
 		return RunResult{}, err
 	}
@@ -219,6 +228,15 @@ func AttachRuntimeAudit(plan RunPlan, runtimeName string, completedAt time.Time)
 	responseJSON, _ := json.MarshalIndent(response, "", "  ")
 	plan.RuntimeRequest = string(requestJSON)
 	plan.RuntimeResponse = string(responseJSON)
+	if len(plan.Metadata.AnalysisDetails) > 0 {
+		plan.Metadata.AnalysisDetails = append(plan.Metadata.AnalysisDetails, AnalysisDetailGroup{Title: "Artifact reuse", Entries: []AnalysisDetailEntry{{Name: "Runtime", Value: runtimeName}, {Name: "Completed at", Value: completedAt.Format(time.RFC3339)}}})
+	} else {
+		version := "MEGA 12.1 / component v20261210"
+		if NormalizeInferenceProgram(plan.Settings.InferenceProgram) == InferenceProgramIQTree3 {
+			version = "IQ-TREE 3 (reused artifact; see stored run response)"
+		}
+		plan.Metadata.AnalysisDetails = BuildAnalysisDetails(plan, runtimeName, version, nil, nil)
+	}
 	return plan
 }
 

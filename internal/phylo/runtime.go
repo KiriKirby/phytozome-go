@@ -14,7 +14,11 @@ type RuntimeOptions struct {
 func RunPlanWithRuntime(ctx context.Context, plan RunPlan, opts RuntimeOptions) (RunResult, error) {
 	runtime := opts.Runtime
 	if runtime == nil {
-		runtime = MegaPHGORuntime{}
+		if NormalizeInferenceProgram(plan.Settings.InferenceProgram) == InferenceProgramIQTree3 {
+			runtime = IQTreeRuntime{}
+		} else {
+			runtime = MegaPHGORuntime{}
+		}
 	}
 	return runtime.Run(ctx, plan)
 }

@@ -6,10 +6,11 @@ owning repositories.
 
 ## Application rules
 
-- MEGA PHgo runtime is authoritative for alignment, tree inference, artifacts,
-  and scientific failures. Do not implement biological fallback algorithms or
-  silently repair sequence data in Go.
-- Only the bundled Windows amd64 or Linux amd64 runtime pair is valid. Never
+- MEGA PHgo runtime is authoritative for alignment and is the default tree
+  inference backend. IQ-TREE 3 may be selected for tree inference only and must
+  consume the MEGA-generated stable-ID alignment. Do not implement biological
+  fallback algorithms or silently repair sequence data in Go.
+- Only the bundled Windows amd64 or Linux amd64 MEGA runtime pair is valid. Never
   search `PATH` or installed MEGA directories. macOS system-tree stays
   unsupported until a native component release exists.
 - Keep Canvas row identity/order separate from visible names. Join alignment,
@@ -31,6 +32,7 @@ owning repositories.
 
 - [Tree system index](../phylogenetic-tree/README.md)
 - [Runtime and artifact pipeline](../phylogenetic-tree/phgo-runtime-pipeline.md)
+- [IQ-TREE 3 backend](../phylogenetic-tree/iqtree3-integration.md)
 - [Reactree service integration](../phylogenetic-tree/reactree-viewer.md)
 - [MSA exporter integration](../phylogenetic-tree/msaexpor/README.md)
 - [Jalview MSA snapshot contract](../phylogenetic-tree/reference/14-jalview-msa-state-contract.md)

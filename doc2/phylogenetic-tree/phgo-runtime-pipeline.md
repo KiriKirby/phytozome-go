@@ -2,16 +2,24 @@
 
 ## Purpose
 
-This document defines how the tree system uses `mega-phgo-runtime` for all biological computation.
+This document defines how the tree system uses `mega-phgo-runtime` for all
+alignment and default MEGA tree computation. When IQ-TREE 3 is selected, the
+MEGA alignment is handed to the optional IQ-TREE inference stage documented in
+[IQ-TREE 3 Integration](iqtree3-integration.md).
 
 `mega-phgo-runtime` is a PHgo-owned runtime built from the MEGA 12.1 source tree. It replaces direct MEGA-CC use and `.mao` file generation in the PHgo tree workflow.
 
 The runtime is the only computation engine for:
 
 - sequence alignment
-- tree inference
+- MEGA tree inference
 
 The external viewer service never performs biological computation. It only renders and exports already computed tree artifacts.
+
+The selected inference program is part of the tree fingerprint. Switching
+between MEGA and IQ-TREE always recomputes inference. IQ-TREE's `AUTO` thread
+benchmark is bounded by the detected logical CPU count rather than forcing all
+cores for every dataset.
 
 ## Inputs
 

@@ -396,17 +396,21 @@ type BlastRunSelectionResult struct {
 }
 
 type CanvasTreePanel struct {
-	Available          bool
-	PreviewAvailable   bool
-	State              CanvasTreePanelState
-	DisplayNameSources []Choice
-	AlignmentMethods   []CanvasTreeMethod
-	TreeMethods        []CanvasTreeMethod
-	AlignmentByTarget  map[string][]CanvasTreeMethod
-	TreeByTarget       map[string][]CanvasTreeMethod
-	Status             string
-	OnOpen             func(CanvasTreePanelState)
-	OnApply            func(CanvasTreePanelState)
+	Available           bool
+	PreviewAvailable    bool
+	State               CanvasTreePanelState
+	InferencePrograms   []Choice
+	DisplayNameSources  []Choice
+	AlignmentMethods    []CanvasTreeMethod
+	TreeMethods         []CanvasTreeMethod
+	AlignmentByTarget   map[string][]CanvasTreeMethod
+	TreeByTarget        map[string][]CanvasTreeMethod
+	TreeByProgramTarget map[string]map[string][]CanvasTreeMethod
+	TreeDefaultParams   map[string]map[string]string
+	ExtraTreePages      []CanvasTreeSettingsPage
+	Status              string
+	OnOpen              func(CanvasTreePanelState)
+	OnApply             func(CanvasTreePanelState)
 }
 
 type CanvasTreePanelState struct {
@@ -415,6 +419,7 @@ type CanvasTreePanelState struct {
 	EnabledEver            bool
 	CurrentControl         int
 	ScrollOffset           int
+	InferenceProgram       string
 	DisplayNameSource      string
 	ConversionTarget       string
 	ConversionSkipUnselect bool
@@ -422,6 +427,12 @@ type CanvasTreePanelState struct {
 	AlignmentParams        map[string]string
 	TreeMethod             string
 	TreeParams             map[string]string
+}
+
+type CanvasTreeSettingsPage struct {
+	ID         string
+	Title      string
+	Parameters []CanvasTreeParameter
 }
 
 type CanvasTreeMethod struct {
@@ -842,6 +853,12 @@ func (c *canvasTreePanelPrimitive) applyState(state CanvasTreePanelState) {
 }
 
 func normalizeCanvasTreePanelConversionState(state CanvasTreePanelState) CanvasTreePanelState {
+	switch strings.ToLower(strings.TrimSpace(state.InferenceProgram)) {
+	case "iqtree", "iq-tree", "iqtree3", "iq-tree3", "iqtree_3":
+		state.InferenceProgram = "iqtree_3"
+	default:
+		state.InferenceProgram = "mega_phgo_12_1"
+	}
 	switch strings.ToLower(strings.TrimSpace(state.ConversionTarget)) {
 	case canvasTreeTargetDNA, "nucleotide":
 		state.ConversionTarget = canvasTreeTargetDNA
@@ -1191,7 +1208,8 @@ func (c *canvasTreePanelPrimitive) currentInput() *tview.InputField {
 
 func (c *canvasTreePanelPrimitive) currentPage() int {
 	state := c.currentState()
-	return maxInt(0, minInt(state.CurrentControl, 2))
+	last := maxInt(0, len(c.fieldsByPage)-1)
+	return maxInt(0, minInt(state.CurrentControl, last))
 }
 
 func (c *canvasTreePanelPrimitive) focusWithinPage(page int, delta int) {
@@ -1322,14 +1340,15 @@ func (c *canvasTreePanelPrimitive) Blur() {
 
 func (c *canvasTreePanelPrimitive) rebuildUI() {
 	state := c.currentState()
-	c.pageSelector = &pageSelectorPrimitive{Box: tview.NewBox(), totalPages: 3, currentPage: state.CurrentControl}
+	totalPages := 3 + len(c.panel.ExtraTreePages)
+	c.pageSelector = &pageSelectorPrimitive{Box: tview.NewBox(), totalPages: totalPages, currentPage: minInt(state.CurrentControl, totalPages-1)}
 	c.pageSelector.onSelect = func(page int) {
 		c.focusPage(page, true)
 	}
 	c.pageContainer = tview.NewPages()
-	c.pageBodies = make([]*buttonFlex, 0, 3)
-	c.fieldsByPage = make([][]canvasTreePanelField, 3)
-	c.focusIndexByPage = []int{0, 0, 0}
+	c.pageBodies = make([]*buttonFlex, 0, totalPages)
+	c.fieldsByPage = make([][]canvasTreePanelField, totalPages)
+	c.focusIndexByPage = make([]int, totalPages)
 
 	convertPage, convertFields := c.buildConversionPage()
 	alignPage, alignFields := c.buildAlignPage()
@@ -1341,6 +1360,13 @@ func (c *canvasTreePanelPrimitive) rebuildUI() {
 	c.pageContainer.AddPage("tree-page-0", convertPage, true, state.CurrentControl == 0)
 	c.pageContainer.AddPage("tree-page-1", alignPage, true, state.CurrentControl == 1)
 	c.pageContainer.AddPage("tree-page-2", treePage, true, state.CurrentControl == 2)
+	for i, definition := range c.panel.ExtraTreePages {
+		pageIndex := i + 3
+		page, fields := c.buildExtraTreePage(definition, pageIndex)
+		c.pageBodies = append(c.pageBodies, page)
+		c.fieldsByPage[pageIndex] = fields
+		c.pageContainer.AddPage(fmt.Sprintf("tree-page-%d", pageIndex), page, true, state.CurrentControl == pageIndex)
+	}
 
 	c.root = tview.NewFlex().SetDirection(tview.FlexRow)
 	c.root.AddItem(c.pageSelector, 3, 0, false)
@@ -1353,15 +1379,19 @@ func (c *canvasTreePanelPrimitive) syncUIState() {
 		return
 	}
 	state := c.currentState()
-	page := maxInt(0, minInt(state.CurrentControl, 2))
+	page := maxInt(0, minInt(state.CurrentControl, len(c.fieldsByPage)-1))
 	if c.pageSelector != nil {
 		c.pageSelector.currentPage = page
-		c.pageSelector.summary = []string{"Mode settings", "Align settings", "Tree settings"}[page]
+		summaries := []string{"Mode settings", "Align settings", "Tree settings"}
+		for _, extra := range c.panel.ExtraTreePages {
+			summaries = append(summaries, extra.Title)
+		}
+		c.pageSelector.summary = summaries[page]
 	}
 	if c.pageContainer != nil {
 		c.pageContainer.SwitchToPage(fmt.Sprintf("tree-page-%d", page))
 		c.pageContainer.ShowPage(fmt.Sprintf("tree-page-%d", page))
-		for i := 0; i < 3; i++ {
+		for i := 0; i < len(c.fieldsByPage); i++ {
 			if i == page {
 				continue
 			}
@@ -1439,7 +1469,20 @@ func (c *canvasTreePanelPrimitive) buildConversionPage() (*buttonFlex, []canvasT
 	setFocusBorder(module.Box, true)
 	attachFocusBorder(module.Box)
 	module.AddItem(textBlock("Choose which MEGA alignment surface this run uses. PHgo does not pre-convert, validate, repair, or filter biological sequences; MEGA runtime handles the computation and reports any failures."), 4, 0, false)
-	fields := make([]canvasTreePanelField, 0, 3)
+	fields := make([]canvasTreePanelField, 0, 4)
+
+	module.AddItem(sectionHeader("Tree inference program"), 1, 0, false)
+	programDropDown := c.newValueDropDown("Program", c.panel.InferencePrograms, c.currentState().InferenceProgram, func(value string) {
+		next := c.currentState()
+		next.InferenceProgram = value
+		next.CurrentControl = 0
+		c.applyInferenceProgram(&next)
+		c.panel.State = next
+		c.rebuildUI()
+		c.applyState(next)
+	})
+	module.AddItem(programDropDown, 1, 0, true)
+	fields = append(fields, canvasTreePanelField{primitive: programDropDown, group: 0})
 
 	module.AddItem(sectionHeader("MEGA sequence mode"), 1, 0, false)
 	for _, option := range []struct {
@@ -1505,13 +1548,36 @@ func (c *canvasTreePanelPrimitive) applyConversionTarget(state *CanvasTreePanelS
 			state.AlignmentParams = canvasTreeMethodDefaults(methods[i])
 		}
 	}
-	if methods := c.panel.TreeByTarget[target]; len(methods) > 0 {
+	treeMethods := c.panel.TreeByTarget[target]
+	if byTarget := c.panel.TreeByProgramTarget[state.InferenceProgram]; byTarget != nil {
+		treeMethods = byTarget[target]
+	}
+	if methods := treeMethods; len(methods) > 0 {
 		c.panel.TreeMethods = methods
 		if !canvasTreePanelMethodAvailable(methods, state.TreeMethod) {
 			state.TreeMethod = strings.TrimSpace(methods[0].ID)
 		}
 		if i := canvasTreeMethodIndex(methods, state.TreeMethod); i >= 0 {
 			state.TreeParams = canvasTreeMethodDefaults(methods[i])
+		}
+	}
+}
+
+func (c *canvasTreePanelPrimitive) applyInferenceProgram(state *CanvasTreePanelState) {
+	if c == nil || state == nil {
+		return
+	}
+	*state = normalizeCanvasTreePanelConversionState(*state)
+	target := state.ConversionTarget
+	if byTarget := c.panel.TreeByProgramTarget[state.InferenceProgram]; byTarget != nil {
+		if methods := byTarget[target]; len(methods) > 0 {
+			c.panel.TreeMethods = methods
+			state.TreeMethod = strings.TrimSpace(methods[0].ID)
+			if defaults := c.panel.TreeDefaultParams[state.TreeMethod]; defaults != nil {
+				state.TreeParams = cloneStringMapTUI(defaults)
+			} else {
+				state.TreeParams = canvasTreeMethodDefaults(methods[0])
+			}
 		}
 	}
 }
@@ -1537,7 +1603,9 @@ func (c *canvasTreePanelPrimitive) buildTreePage() (*buttonFlex, []canvasTreePan
 	treeMethodDropDown := c.newChoiceDropDown("Tree method", c.panel.TreeMethods, state.TreeMethod, func(id string) {
 		next := c.currentState()
 		next.TreeMethod = id
-		if i := canvasTreeMethodIndex(c.panel.TreeMethods, id); i >= 0 {
+		if defaults := c.panel.TreeDefaultParams[id]; defaults != nil {
+			next.TreeParams = cloneStringMapTUI(defaults)
+		} else if i := canvasTreeMethodIndex(c.panel.TreeMethods, id); i >= 0 {
 			next.TreeParams = canvasTreeMethodDefaults(c.panel.TreeMethods[i])
 		}
 		next.CurrentControl = 2
@@ -1584,6 +1652,50 @@ func (c *canvasTreePanelPrimitive) buildTreePage() (*buttonFlex, []canvasTreePan
 	}
 	body.AddItem(module, 0, 1, true)
 	return body, fields
+}
+
+func (c *canvasTreePanelPrimitive) buildExtraTreePage(definition CanvasTreeSettingsPage, pageIndex int) (*buttonFlex, []canvasTreePanelField) {
+	state := c.currentState()
+	body := newButtonFlex()
+	module := newButtonFlex()
+	module.SetBorder(true)
+	module.SetTitle(" " + firstNonEmptyText(definition.Title, "IQ-TREE settings") + " ")
+	module.SetTitleAlign(tview.AlignCenter)
+	setFocusBorder(module.Box, true)
+	attachFocusBorder(module.Box)
+	fields := make([]canvasTreePanelField, 0, len(definition.Parameters))
+	for _, param := range definition.Parameters {
+		if param.Section {
+			module.AddItem(sectionHeader(firstNonEmptyText(param.Label, "Parameters")), 1, 0, false)
+			continue
+		}
+		if param.ReadOnly {
+			text := canvasTreeReadOnlyParamText(param, state.TreeParams)
+			module.AddItem(textBlock(text), maxInt(1, len(splitSidebarLines(text))), 0, false)
+			continue
+		}
+		primitive, field, height := c.controlForParam(param, state.TreeParams, func(value string) {
+			next := c.currentState()
+			if next.TreeParams == nil {
+				next.TreeParams = map[string]string{}
+			}
+			next.TreeParams[param.ID] = value
+			next.CurrentControl = pageIndex
+			c.applyState(next)
+		})
+		module.AddItem(primitive, height, 0, false)
+		fields = append(fields, field)
+	}
+	body.AddItem(module, 0, 1, true)
+	return body, fields
+}
+
+func cloneStringMapTUI(values map[string]string) map[string]string {
+	out := make(map[string]string, len(values))
+	for key, value := range values {
+		out[key] = value
+	}
+	return out
 }
 
 func canvasTreeParamVisible(param CanvasTreeParameter, params map[string]string) bool {
@@ -1665,6 +1777,33 @@ func (c *canvasTreePanelPrimitive) newDisplayNameDropDown(current string, onChan
 	dropDown.SetCurrentOption(currentIndex)
 	dropDown.SetSelectedFunc(func(_ string, index int) {
 		if index >= 0 && index < len(values) && onChange != nil {
+			onChange(values[index])
+		}
+	})
+	dropDown.SetFieldBackgroundColor(colorPanel)
+	dropDown.SetFieldTextColor(tview.Styles.PrimaryTextColor)
+	dropDown.SetLabelColor(tview.Styles.PrimaryTextColor)
+	return dropDown
+}
+
+func (c *canvasTreePanelPrimitive) newValueDropDown(label string, choices []Choice, current string, onChange func(string)) *tview.DropDown {
+	options := make([]string, 0, len(choices))
+	values := make([]string, 0, len(choices))
+	currentIndex := canvasTreeChoiceIndex(choices, current)
+	for _, choice := range choices {
+		options = append(options, firstNonEmptyText(choice.Label, choice.Value))
+		values = append(values, strings.TrimSpace(choice.Value))
+	}
+	dropDown := tview.NewDropDown().SetLabel(strings.TrimSpace(label) + " ")
+	dropDown.SetOptions(options, nil)
+	if currentIndex >= 0 {
+		dropDown.SetCurrentOption(currentIndex)
+	}
+	dropDown.SetSelectedFunc(func(_ string, index int) {
+		if index < 0 || index >= len(values) {
+			return
+		}
+		if onChange != nil {
 			onChange(values[index])
 		}
 	})
@@ -5158,9 +5297,11 @@ func RunBlastRunSelectionPage(page BlastRunSelectionPage) (BlastRunSelectionResu
 	page.TreePanel.State = treePanelState
 	var treePanel *canvasTreePanelPrimitive
 	var refresh func()
+	var requestInferenceProgramCheck func()
 	applyTreePanelState := func(state CanvasTreePanelState) {
 		wasExpanded := treePanelState.Expanded
 		previousDisplayNameSource := treePanelState.DisplayNameSource
+		previousInferenceProgram := treePanelState.InferenceProgram
 		state = normalizeCanvasTreePanelConversionState(state)
 		state.EnabledEver = state.EnabledEver || state.Expanded || page.TreePanel.Available
 		if state.AlignmentParams == nil {
@@ -5194,6 +5335,9 @@ func RunBlastRunSelectionPage(page BlastRunSelectionPage) (BlastRunSelectionResu
 		}
 		if opened && page.TreePanel.OnOpen != nil {
 			page.TreePanel.OnOpen(state)
+		}
+		if state.Expanded && !strings.EqualFold(strings.TrimSpace(previousInferenceProgram), strings.TrimSpace(state.InferenceProgram)) && requestInferenceProgramCheck != nil {
+			requestInferenceProgramCheck()
 		}
 	}
 	treeExpanded := func() bool {
@@ -5393,6 +5537,19 @@ func RunBlastRunSelectionPage(page BlastRunSelectionPage) (BlastRunSelectionResu
 			return treePanel.currentState()
 		}
 		return treePanelState
+	}
+	requestInferenceProgramCheck = func() {
+		result.RunIndex = currentRun
+		if currentRun >= 0 && currentRun < len(selectedByRun) {
+			result.Selected = append([]bool(nil), selectedByRun[currentRun]...)
+		}
+		result.SelectedByRun = cloneBoolMatrix(selectedByRun)
+		result.FilterFlagsByRun = cloneBoolMatrix(filterFlagsByRun)
+		result.MSAFlagsByRun = cloneBoolMatrix(msaFlagsByRun)
+		result.Action = "tree_program_changed"
+		result.State = captureState()
+		result.TreePanel = captureTreeState()
+		app.Stop()
 	}
 	setTreeFocus = func(focused bool) {
 		state := captureTreeState()

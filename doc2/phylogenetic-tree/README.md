@@ -7,7 +7,8 @@ The tree system is intentionally independent from keyword search, BLAST review, 
 ## Core Decisions
 
 - Canvas exposes a toggleable phylogenetic tree tool panel.
-- `mega-phgo-runtime`, built from the MEGA 12.1 source tree and adapted for PHgo, is the only computation backend for alignment and tree inference.
+- `mega-phgo-runtime`, built from MEGA 12.1, remains the only alignment backend and the default tree-inference backend.
+- IQ-TREE 3 is an optional official-release tree-inference backend; it consumes the MEGA-generated alignment and never replaces alignment.
 - Runtime installation is folder-based: PHgo only uses the application-local `mega-phgo-runtime` folder and never searches `PATH` or installed MEGA folders.
 - Reactree.js is the selected tree viewer and renderer core.
 - The browser hosts the Reactree page, which provides the interactive tree UI, preview controls, and export controls.
@@ -26,6 +27,8 @@ The tree system is intentionally independent from keyword search, BLAST review, 
   Defines the TUI panel, focus model, shortcuts, button behavior, yellow highlight style, and display-name workflow.
 - [PHgo Runtime Pipeline](./phgo-runtime-pipeline.md)
   Defines the alignment and tree-computation pipeline and cache/recompute rules.
+- [IQ-TREE 3 Integration](./iqtree3-integration.md)
+  Defines release management, complete option routing, two-stage execution, and runtime audit behavior.
 - [Reactree Viewer Integration](./reactree-viewer.md)
   Defines the app's local viewer service, Canvas session lifecycle, and pinned
   component asset handoff.

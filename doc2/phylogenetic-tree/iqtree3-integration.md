@@ -1,0 +1,86 @@
+# IQ-TREE 3 Integration
+
+## Scope and provenance
+
+PHgo integrates the official [IQ-TREE 3](https://github.com/iqtree/iqtree3)
+command-line release as an optional tree-inference backend. IQ-TREE remains an
+unmodified upstream GPL-2.0 program. PHgo downloads the matching official
+release asset and controls it through its CLI; no IQ-TREE algorithm source is
+copied into this repository.
+
+The option catalog is audited against IQ-TREE 3.1.4
+`utils/tools.cpp::parseArg` and `iqtree3 --help`. It covers general inference,
+checkpointing, partitions, likelihood mapping, search, support, ModelFinder,
+rates/mixtures, topology and symmetry tests, concordance factors, pathogen
+analysis, dating, output, and expert controls. The final advanced page accepts
+additional upstream arguments so new or source-only switches remain reachable
+between PHgo catalog updates. PHgo rejects attempts to override the managed
+input, output prefix, and thread boundary.
+
+Run `scripts/audit-iqtree-options.ps1` with the audited source checkout and
+binary to repeat the check. At commit
+`6100a5f08984fc48224a1209f9702cc19f46303f`, the source parser exposes 784
+case-sensitive tokens and PHgo maps 139 canonical inference options. The audit
+requires every ordinary inference help row to map to a catalog or PHgo-managed
+flag. It deliberately excludes the separate AliSim alignment simulator,
+Gentrius species-tree enumeration, consensus/RF utility modes, random-tree
+generation, aliases, and developer/debug switches. `iqtree.extra_args` remains
+the lossless path for supported source-only inference flags.
+
+## User workflow
+
+The first system-tree tab begins with the inference-program selector:
+
+- `MEGA 12.1 + PHgo runtime v20261210` is the default.
+- `IQ-TREE 3 (official iqtree3 release)` selects IQ-TREE inference.
+
+Selecting IQ-TREE immediately checks GitHub Releases. If no managed copy is
+installed, PHgo asks before downloading. If a newer release exists, PHgo asks
+before replacing the managed copy. Declining an update keeps the installed
+version; declining the first download leaves IQ-TREE unavailable until the user
+selects it again or refreshes and approves installation.
+
+The managed directory is `iqtree3/` beside the application. Installation is
+staged, version-probed, and atomically swapped. PHgo selects the official asset
+for Windows amd64, Linux amd64/arm64, or macOS amd64/arm64. A platform without
+an official matching asset is reported as unsupported.
+
+## Two-stage computation
+
+IQ-TREE does not provide sequence alignment. With IQ-TREE selected PHgo runs:
+
+1. the existing MEGA 12.1 PHgo runtime with the selected Protein/DNA and
+   ClustalW/MUSCLE settings to produce stable-ID `aligned.fasta`;
+2. IQ-TREE 3 over that alignment with the complete IQ-TREE option map.
+
+The temporary MEGA tree produced by the current combined runtime protocol is
+ignored. The IQ-TREE `.treefile` is the rendered tree. This preserves existing
+alignment semantics and avoids implementing biological alignment in Go.
+
+The default IQ-TREE model setting is `MFP`, enabling ModelFinder followed by
+tree inference, and PHgo explicitly sends seed `1` for reproducibility. Other
+displayed values mirror upstream defaults and are omitted when unchanged so an
+unrelated control such as dating cannot accidentally activate a mode. The
+default thread setting is `AUTO`, bounded by the machine's logical CPU count
+through `--threads-max`. IQ-TREE benchmarks the actual data
+and chooses the efficient worker count. A real Windows v3.1.4 probe on an
+eight-logical-CPU host selected two threads for the supplied example alignment,
+confirming that a fixed maximum worker count would have been slower.
+
+## Artifacts and audit
+
+The run directory preserves the MEGA alignment sub-run plus IQ-TREE output,
+including `.treefile`, `.iqtree`, `.log`, stdout, stderr, request, response,
+aligned FASTA, final Newick, and the PHgo manifest. The viewer payload carries
+grouped `analysis_details` with:
+
+- exact program/version and command;
+- normalized PHgo settings and every option value;
+- input counts and all fingerprints;
+- complete runtime request and response;
+- MEGA alignment request/response;
+- IQ-TREE selected model, full `.iqtree` report, and full log.
+
+The browser File tab contains an Analysis `Details` command outside the File
+group. It opens a right sidebar and `Copy all` copies every group. MEGA runs use
+the same audit surface.

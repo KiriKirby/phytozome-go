@@ -42,6 +42,11 @@ Panel pages are ordered so the data-mode decision comes first:
 - page 2: `Align settings`
 - page 3: `Tree settings`
 
+The first control on page 1 is the inference-program dropdown. `MEGA 12.1 +
+PHgo runtime v20261210` is the default. Selecting IQ-TREE 3 adds categorized
+IQ-TREE option pages after the three base pages; the alignment page remains
+MEGA-backed because IQ-TREE does not align sequences.
+
 The default focused page is page 1. Target defaults to Protein mode. When MEGA/runtime reports skipped or failed rows, the recovery dialog's Skip action always unchecks the reported rows and immediately retries the refresh with the remaining selection.
 
 Each module is drawn as a normal boxed TUI region with its own title, matching the visual language used by the existing complex parameter dialogs such as filter and family settings. Yellow is used only for focus and active accents; the panel must not become a custom dashboard or a full yellow block.
@@ -177,8 +182,13 @@ The display-name source dropdown lists Canvas table columns except:
 Default display-name source:
 
 ```text
-label_name
+PHgo Lite label format: species|ID(symbol)
 ```
+
+The Show column list also retains full PHgo, original head, YT, YT v2, and
+ordinary Canvas columns. PHgo Lite imports populate species, ID, and symbol
+metadata through the shared FASTA parser, so Add rows, Add canvas, and tree
+labels use the same grammar.
 
 When the dropdown changes, Canvas immediately applies it:
 

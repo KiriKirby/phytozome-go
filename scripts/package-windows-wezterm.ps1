@@ -9,7 +9,8 @@ param(
     [string]$Version = "main",
     [string]$BuildVersion = "dev",
     [switch]$Prepare,
-    [switch]$SkipZip
+    [switch]$SkipZip,
+    [switch]$UseLocalTreeViewerAssets
 )
 
 $ErrorActionPreference = "Stop"
@@ -63,8 +64,13 @@ if (-not $sourceBuild -and -not $phgoReleaseBuild -and (
     & (Join-Path $PSScriptRoot "prepare-windows-wezterm.ps1") -Version $release.Tag
 }
 & (Join-Path $PSScriptRoot "prepare-mega-phgo-runtime-release.ps1")
-& (Join-Path $PSScriptRoot "prepare-tree-viewer-release.ps1")
-& (Join-Path $PSScriptRoot "prepare-jalviewjs-release.ps1")
+if ($UseLocalTreeViewerAssets) {
+    & (Join-Path $PSScriptRoot "verify-tree-viewer-assets.ps1")
+    & (Join-Path $PSScriptRoot "verify-jalviewjs-assets.ps1")
+} else {
+    & (Join-Path $PSScriptRoot "prepare-tree-viewer-release.ps1")
+    & (Join-Path $PSScriptRoot "prepare-jalviewjs-release.ps1")
+}
 & (Join-Path $PSScriptRoot "prepare-mega-phgo-runtime.ps1")
 
 Remove-Item -LiteralPath $bundleDir -Recurse -Force -ErrorAction SilentlyContinue

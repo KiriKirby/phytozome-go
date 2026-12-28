@@ -17,6 +17,7 @@ Canvas owns:
 - the right-side tree tool panel
 - focus and shortcut behavior
 - `mega-phgo-runtime` parameter selection
+- tree-inference program selection and optional IQ-TREE 3 release management
 - tree refresh requests
 - session snapshot integration
 
@@ -40,8 +41,11 @@ The tree analysis runner owns:
 - launching `mega-phgo-runtime`
 - collecting `runtime-response.json`, aligned FASTA, Newick, and logs
 - deciding whether alignment/tree computation can be reused for a refresh
+- running IQ-TREE 3 over the MEGA alignment when that inference program is selected
 
-The runner must use `mega-phgo-runtime` only for alignment and tree inference. It must not call MEGA-CC or generate `.mao` files as the primary protocol.
+The runner must use `mega-phgo-runtime` for alignment and MEGA inference. It may
+use the managed official IQ-TREE 3 executable for inference only. It must not
+call MEGA-CC or generate `.mao` files as the primary protocol.
 
 Runtime discovery is intentionally strict. PHgo must only use the application-local `mega-phgo-runtime` folder next to the running application. It must not search `PATH`, use an already installed MEGA/MEGA-CC runtime, or accept a system-managed runtime location. If that folder, its `mega-phgo-runtime` executable, or its runtime-owned MUSCLE binary is missing, Canvas should offer the PHgo release asset download/extract flow and populate that exact folder.
 

@@ -43,7 +43,12 @@
   - Windows release packaging copies the runtime files beside the app binary; Linux packaging includes them under `mega-phgo-runtime/` beside `core.bin`. Both runtime archives are downloaded from the separate component release during packaging and the app bundle runs without a runtime download step.
   - Linux amd64 bundles include the pinned Linux PHgo runtime and runtime-owned MUSCLE binary under `mega-phgo-runtime/`; macOS remains unsupported for system-tree until a matching native runtime is published.
   - Never use MUSCLE-only folders, MEGA-CC binaries, installed MEGA files, or renamed placeholders to satisfy runtime packaging validation.
+  - IQ-TREE 3 is not repackaged into the PHgo release. When selected, the app
+    checks the official `iqtree/iqtree3` GitHub Release, asks before first
+    download or update, verifies the executable version after staged
+    extraction, and records the asset URL and SHA-256 in `iqtree3/install.json`.
   - `scripts/prepare-tree-viewer-release.ps1` and `scripts/prepare-jalviewjs-release.ps1` download checksum-verified browser assets from their pinned component releases before app compilation. Component source builds and UI tests belong in those repositories.
+  - During coordinated viewer development only, `scripts/build-codex.ps1 -UseLocalTreeViewerAssets` verifies and preserves the already-staged Reactree and JalviewJS browser bundles. This switch is rejected for `-Publish`; releases must still use the checksum-pinned component assets.
   - `scripts/prepare-wezterm-config-release.ps1` stages the pinned PHgo Lua template; `scripts/wezterm-common.ps1` injects the app version. WezTerm executable downloads remain from the official upstream release.
   - Windows WezTerm bundles must build one `.ico` stack from `docs/logo3small.png` and `docs/logo3large.png`: Windows shell small/list/details slots (`16`, `20`, `24`, `32`, `40`) must use `docs/logo3small.png`, while larger icon slots (`48`, `64`, `128`, `256`) use `docs/logo3large.png`; apply that `.ico` to both the launcher executable icon and the embedded WezTerm window executable icon as executable resources only
   - do not package source logo image files in release zips; specifically, `docs/logo.png`, `docs/logo2.png`, `docs/logo3large.png`, `docs/logo3small.png`, `logo.png`, `logo2.png`, `logo3large.png`, `logo3small.png`, and `phytozome-go-window-icon.png` must not appear in `phytozome-go_windows_amd64_wezterm.zip`

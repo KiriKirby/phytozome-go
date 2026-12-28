@@ -39,7 +39,11 @@ func ReuseRunPlanArtifacts(plan RunPlan) (RunResult, error) {
 	if err != nil {
 		return RunResult{}, err
 	}
-	finalPlan = AttachRuntimeAudit(finalPlan, "mega-phgo-runtime/reused", time.Now())
+	runtimeName := "mega-phgo-runtime/reused"
+	if NormalizeInferenceProgram(finalPlan.Settings.InferenceProgram) == InferenceProgramIQTree3 {
+		runtimeName = "iqtree3/reused"
+	}
+	finalPlan = AttachRuntimeAudit(finalPlan, runtimeName, time.Now())
 	if err := finalPlan.ToArtifactSet().Write(); err != nil {
 		return RunResult{}, err
 	}
