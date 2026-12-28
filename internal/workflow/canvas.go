@@ -3272,16 +3272,14 @@ func (w *BlastWizard) exportCanvasSelections(ctx context.Context, state canvasLa
 }
 
 func (w *BlastWizard) selectedCanvasRowsInCurrentOrder(items []model.CanvasItem, includeUnchecked bool) []canvasSelectedRow {
-	// Tree/MSA input order is Canvas item order, then original row number.
-	// Table sorting is a review-only presentation and must not reorder taxa.
-	rows := selectedCanvasRowsInVisibleOrder(items, tui.BlastRunSelectionState{Sort: tui.TableSort{Column: -1}}, includeUnchecked)
-	sort.SliceStable(rows, func(i, j int) bool {
-		if rows[i].ItemIndex != rows[j].ItemIndex {
-			return rows[i].ItemIndex < rows[j].ItemIndex
-		}
-		return rows[i].Row.RowNumber < rows[j].Row.RowNumber
-	})
-	return rows
+	// Tree/MSA and FASTA export consume the exact same current Canvas order.
+	// A table sort is part of the user's visible row order and must not be
+	// silently replaced with historical source row numbers before alignment.
+	return selectedCanvasRowsInVisibleOrder(
+		items,
+		w.prompt.SnapshotCanvasReviewState(canvasStateKey("canvas")),
+		includeUnchecked,
+	)
 }
 
 func (w *BlastWizard) selectedCanvasRowsInCurrentOrderForExport(items []model.CanvasItem, includeUnchecked bool) []canvasSelectedRow {

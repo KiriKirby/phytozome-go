@@ -380,6 +380,38 @@ func TestSnapshotCanvasTreeStateUsesCanvasRowNumberOrder(t *testing.T) {
 	}
 }
 
+func TestCanvasTreeInputOrderMatchesFASTAExportVisibleOrder(t *testing.T) {
+	w := NewBlastWizard(nil)
+	w.prompt.RestoreCanvasReviewState(canvasStateKey("canvas"), tui.BlastRunSelectionState{
+		Valid: true,
+		Sort:  tui.TableSort{Column: 1, Direction: tui.SortDescending},
+	})
+	items := []model.CanvasItem{{
+		Title:    "ordered canvas",
+		Selected: []bool{true, true, true},
+		Rows: []model.CanvasRow{
+			{RowNumber: 1, Kind: model.CanvasKindFasta, FASTA: &model.QuerySequenceSource{Annotation: "alpha", Sequence: "AAAA"}},
+			{RowNumber: 2, Kind: model.CanvasKindFasta, FASTA: &model.QuerySequenceSource{Annotation: "gamma", Sequence: "GGGG"}},
+			{RowNumber: 3, Kind: model.CanvasKindFasta, FASTA: &model.QuerySequenceSource{Annotation: "beta", Sequence: "BBBB"}},
+		},
+	}}
+	treeRows := w.selectedCanvasRowsInCurrentOrder(items, false)
+	exportRows := w.selectedCanvasRowsInCurrentOrderForExport(items, false)
+	if len(treeRows) != 3 || len(exportRows) != 3 {
+		t.Fatalf("tree/export rows = %d/%d, want 3/3", len(treeRows), len(exportRows))
+	}
+	for index := range treeRows {
+		if treeRows[index].RowIndex != exportRows[index].RowIndex {
+			t.Fatalf("tree order %#v differs from FASTA export order %#v", treeRows, exportRows)
+		}
+	}
+	got := []int{treeRows[0].RowIndex, treeRows[1].RowIndex, treeRows[2].RowIndex}
+	want := []int{1, 2, 0}
+	if !slices.Equal(got, want) {
+		t.Fatalf("visible descending head order = %v, want %v", got, want)
+	}
+}
+
 func TestCloseCanvasTreeViewerStopsCanvasScopedServer(t *testing.T) {
 	w := NewBlastWizard(nil)
 	w.instanceID = "canvas-viewer-close-test"

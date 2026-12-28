@@ -15,7 +15,9 @@ owning repositories.
   unsupported until a native component release exists.
 - Keep Canvas row identity/order separate from visible names. Join alignment,
   metadata, features, and groups by stable taxon IDs, not duplicate display
-  names.
+  names. Tree/MSA runtime input and Canvas FASTA export must share the current
+  visible Canvas row order (including the active table sort); never silently
+  restore historical source row numbers before alignment.
 - Compute fingerprints cover selected rows, sequence content, target mode, and
   alignment/tree parameters. Label or viewer-only changes update previews
   without rerunning MEGA, except the first explicit refresh after opening a
