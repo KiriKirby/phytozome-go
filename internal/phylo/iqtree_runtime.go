@@ -77,7 +77,7 @@ func (r IQTreeRuntime) Run(ctx context.Context, plan RunPlan) (RunResult, error)
 	if err != nil {
 		return RunResult{}, err
 	}
-	megaResult, err := (MegaPHGORuntime{}).Run(ctx, megaPlan)
+	megaResult, err := (MegaPHGORuntime{AlignmentOnly: true}).Run(ctx, megaPlan)
 	if err != nil {
 		return RunResult{Plan: plan, ArtifactDir: plan.BaseDir, ErrorText: err.Error(), SkippedRecords: megaResult.SkippedRecords}, fmt.Errorf("MEGA alignment stage: %w", err)
 	}

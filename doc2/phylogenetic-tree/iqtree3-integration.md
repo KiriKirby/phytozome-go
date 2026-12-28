@@ -58,6 +58,16 @@ IQ-TREE does not provide sequence alignment. With IQ-TREE selected PHgo runs:
    ClustalW/MUSCLE settings to produce stable-ID `aligned.fasta`;
 2. IQ-TREE 3 over that alignment with the complete IQ-TREE option map.
 
+The current bundled MEGA runtime writes `aligned.fasta` before its combined
+runtime entry point attempts a MEGA tree. For the IQ-TREE handoff PHgo accepts
+that fresh, exact runtime-owned alignment even if the unused downstream MEGA
+tree step cannot calculate distances (for example, two aligned sequences have
+no common comparable sites). The handoff deletes any prior alignment artifact
+before launch, so a failed alignment cannot be mistaken for a fresh result.
+Only IQ-TREE inference errors can reject the tree after a successful handoff;
+PHgo no longer asks the user to remove valid rows merely to satisfy an unused
+temporary MEGA Neighbor-Joining tree.
+
 The temporary MEGA tree produced by the current combined runtime protocol is
 ignored. The IQ-TREE `.treefile` is the rendered tree. This preserves existing
 alignment semantics and avoids implementing biological alignment in Go.

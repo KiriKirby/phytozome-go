@@ -353,6 +353,41 @@ func TestMegaPHGORuntimeSurfacesRuntimeErrorTextBeforeArtifacts(t *testing.T) {
 	}
 }
 
+func TestMegaPHGORuntimeAlignmentOnlyAcceptsFreshAlignmentBeforeUnusedTreeFailure(t *testing.T) {
+	oldWD, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("get working dir: %v", err)
+	}
+	testAppRoot := t.TempDir()
+	if err := os.Chdir(testAppRoot); err != nil {
+		t.Fatalf("switch to isolated test app root: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chdir(oldWD); err != nil {
+			t.Fatalf("restore working dir: %v", err)
+		}
+	})
+	plan := testRuntimePlan(t)
+	if err := os.WriteFile(filepath.Join(plan.BaseDir, "aligned.fasta"), []byte(">STALE\nXXXX\n"), 0o644); err != nil {
+		t.Fatalf("write stale alignment: %v", err)
+	}
+	exe := bundledRuntimePathForTest(t)
+	fresh := ">PHGOT000001\nMPEPTIDE\n"
+	if err := writeRuntimeAlignmentThenTreeErrorStub(t, exe, fresh, "No common sites were found for the sequence pair (5,3)"); err != nil {
+		t.Fatalf("write alignment runtime stub: %v", err)
+	}
+	result, err := (MegaPHGORuntime{Executable: exe, AlignmentOnly: true}).Run(context.Background(), plan)
+	if err != nil {
+		t.Fatalf("alignment-only handoff rejected a fresh MEGA alignment: %v", err)
+	}
+	if strings.TrimSpace(result.Plan.AlignedFASTA) != strings.TrimSpace(fresh) {
+		t.Fatalf("alignment-only result = %q, want fresh runtime output %q", result.Plan.AlignedFASTA, fresh)
+	}
+	if strings.TrimSpace(result.Plan.Newick) != "" || strings.TrimSpace(result.SelectedNewick) != "" {
+		t.Fatalf("alignment-only result unexpectedly retained a temporary MEGA tree: %#v", result)
+	}
+}
+
 func TestFindAlignedFASTADoesNotFallbackToInputFASTA(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "input.fasta"), []byte(">input\nAAAA\n"), 0o644); err != nil {
@@ -579,6 +614,7 @@ func main() {
 		panic(err)
 	}
 }
+
 `, megaphgo.RuntimeProbeArgument, fmt.Sprintf(`{"schema_version":1,"runtime":"mega-phgo-runtime","error_text":%q}`, errorText))
 		if err := os.WriteFile(source, []byte(code), 0o644); err != nil {
 			return err
@@ -592,6 +628,51 @@ func main() {
 		return nil
 	}
 	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"%s\" ]; then echo mega-phgo-runtime probe ok; exit 0; fi\ndir=$(dirname \"$1\")\nprintf '{\"schema_version\":1,\"runtime\":\"mega-phgo-runtime\",\"error_text\":\"%s\"}' > \"$dir/runtime-response.json\"\nexit 0\n", megaphgo.RuntimeProbeArgument, errorText)
+	return os.WriteFile(exe, []byte(script), 0o755)
+}
+
+func writeRuntimeAlignmentThenTreeErrorStub(t *testing.T, exe string, alignedFASTA string, errorText string) error {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		dir := filepath.Dir(exe)
+		source := filepath.Join(dir, "stub.go")
+		code := fmt.Sprintf(`package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == %q {
+		fmt.Println("mega-phgo-runtime probe ok")
+		return
+	}
+	data, err := os.ReadFile(os.Args[1])
+	if err != nil { panic(err) }
+	var request struct { Artifacts struct { BaseDir string `+"`json:\"base_dir\"`"+` } `+"`json:\"artifacts\"`"+` }
+	if err := json.Unmarshal(data, &request); err != nil { panic(err) }
+	if err := os.MkdirAll(request.Artifacts.BaseDir, 0755); err != nil { panic(err) }
+	if err := os.WriteFile(filepath.Join(request.Artifacts.BaseDir, "aligned.fasta"), []byte(%q), 0644); err != nil { panic(err) }
+	response := []byte(%q)
+	if err := os.WriteFile(filepath.Join(request.Artifacts.BaseDir, "runtime-response.json"), response, 0644); err != nil { panic(err) }
+	os.Exit(1)
+}
+`, megaphgo.RuntimeProbeArgument, alignedFASTA, fmt.Sprintf(`{"schema_version":1,"runtime":"mega-phgo-runtime","error_text":%q}`, errorText))
+		if err := os.WriteFile(source, []byte(code), 0o644); err != nil {
+			return err
+		}
+		cmd := exec.Command("go", "build", "-o", exe, source)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("build alignment runtime stub: %w\n%s", err, out)
+		}
+		return nil
+	}
+	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"%s\" ]; then echo mega-phgo-runtime probe ok; exit 0; fi\ndir=$(dirname \"$1\")\nprintf '%%s' '%s' > \"$dir/aligned.fasta\"\nprintf '{\"schema_version\":1,\"runtime\":\"mega-phgo-runtime\",\"error_text\":\"%s\"}' > \"$dir/runtime-response.json\"\nexit 1\n", megaphgo.RuntimeProbeArgument, alignedFASTA, errorText)
 	return os.WriteFile(exe, []byte(script), 0o755)
 }
 

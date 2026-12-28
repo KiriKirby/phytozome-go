@@ -25,7 +25,8 @@ var (
 )
 
 type MegaPHGORuntime struct {
-	Executable string
+	Executable    string
+	AlignmentOnly bool
 }
 
 func (MegaPHGORuntime) Name() string {
@@ -41,10 +42,12 @@ func (r MegaPHGORuntime) Run(ctx context.Context, plan RunPlan) (RunResult, erro
 		return RunResult{Plan: plan, ArtifactDir: plan.BaseDir, ErrorText: err.Error()}, err
 	}
 	plan.BaseDir = absBaseDir
-	if reused, err := ReuseRunPlanArtifacts(plan); err != nil {
-		return RunResult{}, err
-	} else if reused.Reused {
-		return reused, nil
+	if !r.AlignmentOnly {
+		if reused, err := ReuseRunPlanArtifacts(plan); err != nil {
+			return RunResult{}, err
+		} else if reused.Reused {
+			return reused, nil
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return RunResult{Plan: plan, ArtifactDir: plan.BaseDir, ErrorText: err.Error()}, err
@@ -58,6 +61,15 @@ func (r MegaPHGORuntime) Run(ctx context.Context, plan RunPlan) (RunResult, erro
 	requestPath, err := WriteMegaPHGORuntimeRequest(plan)
 	if err != nil {
 		return RunResult{}, err
+	}
+	if r.AlignmentOnly {
+		// A retry may reuse the same run directory. Remove runtime-owned outputs
+		// before launching so an alignment handoff can never accept a stale file.
+		for _, path := range []string{filepath.Join(plan.BaseDir, "aligned.fasta"), filepath.Join(plan.BaseDir, "tree.nwk")} {
+			if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
+				return RunResult{Plan: plan, ArtifactDir: plan.BaseDir, ErrorText: removeErr.Error()}, removeErr
+			}
+		}
 	}
 	exe := strings.TrimSpace(r.Executable)
 	if exe == "" {
@@ -90,6 +102,40 @@ func (r MegaPHGORuntime) Run(ctx context.Context, plan RunPlan) (RunResult, erro
 		return RunResult{Plan: plan, ArtifactDir: plan.BaseDir, StdoutPath: stdoutPath, StderrPath: stderrPath, ErrorText: readErr.Error()}, readErr
 	}
 	response.SkippedRecords = skippedRecordsForRuntimeError(plan, response.ErrorText, response.SkippedRecords)
+	if r.AlignmentOnly {
+		if _, alignedFASTA, alignedErr := findAlignedFASTA(plan.BaseDir, filepath.Join(plan.BaseDir, "aligned")); alignedErr == nil && strings.TrimSpace(alignedFASTA) != "" {
+			downstreamTreeStatus := strings.TrimSpace(response.ErrorText)
+			if downstreamTreeStatus == "" {
+				downstreamTreeStatus = "completed but intentionally not used"
+			}
+			finalPlan, buildErr := BuildRunPlan(plan.SessionID, plan.RunID, plan.BaseDir, plan.Settings, plan.Kind, plan.Records, plan.Metadata, alignedFASTA, "", time.Now())
+			if buildErr != nil {
+				return RunResult{}, buildErr
+			}
+			requestJSON, _ := json.MarshalIndent(BuildMegaPHGORuntimeRequest(finalPlan), "", "  ")
+			responseJSON, _ := json.MarshalIndent(response, "", "  ")
+			finalPlan.RuntimeRequest = string(requestJSON)
+			finalPlan.RuntimeResponse = string(responseJSON)
+			finalPlan.Metadata.AnalysisDetails = BuildAnalysisDetails(finalPlan, "MEGA 12.1 PHgo runtime", "MEGA 12.1 / alignment handoff", []string{preparedExe, requestPath}, []AnalysisDetailGroup{{
+				Title: "Alignment handoff",
+				Entries: []AnalysisDetailEntry{
+					{Name: "Result", Value: "MEGA alignment completed and was handed to the selected external inference program."},
+					{Name: "Downstream MEGA tree status", Value: downstreamTreeStatus},
+				},
+			}})
+			if writeErr := finalPlan.ToArtifactSet().Write(); writeErr != nil {
+				return RunResult{}, writeErr
+			}
+			return RunResult{
+				Plan:           finalPlan,
+				ArtifactDir:    finalPlan.BaseDir,
+				StdoutPath:     stdoutPath,
+				StderrPath:     stderrPath,
+				SummaryPath:    findFirstExisting(plan.BaseDir, []string{"runtime-summary.txt"}),
+				SelectedNewick: "",
+			}, nil
+		}
+	}
 	if responseErr := strings.TrimSpace(response.ErrorText); responseErr != "" {
 		err := fmt.Errorf("%s", responseErr)
 		return RunResult{Plan: plan, ArtifactDir: plan.BaseDir, StdoutPath: stdoutPath, StderrPath: stderrPath, ErrorText: responseErr, SkippedRecords: append([]RuntimeSkippedRecord(nil), response.SkippedRecords...)}, err
