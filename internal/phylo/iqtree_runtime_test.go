@@ -29,6 +29,21 @@ func TestIQTreeOptionCatalogIsCompleteAndStable(t *testing.T) {
 	}
 }
 
+func TestIQTreeMethodMakesMaximumLikelihoodExplicit(t *testing.T) {
+	definition := IQTreeMethodDefinition(SequenceProtein)
+	if !strings.Contains(strings.ToLower(definition.Label), "maximum likelihood") {
+		t.Fatalf("IQ-TREE method label does not identify its inference algorithm: %q", definition.Label)
+	}
+	groups := IQTreeParameterGroups(SequenceProtein)
+	if len(groups) == 0 || len(groups[0].Parameters) == 0 {
+		t.Fatal("IQ-TREE core parameter group is empty")
+	}
+	algorithm := groups[0].Parameters[0]
+	if algorithm.ID != "iqtree.inference_algorithm" || !algorithm.ReadOnly || !strings.Contains(strings.ToLower(algorithm.Default), "maximum likelihood") {
+		t.Fatalf("IQ-TREE inference algorithm description is missing or editable: %#v", algorithm)
+	}
+}
+
 func TestBuildIQTreeArgsUsesManagedInputAndAutoThreads(t *testing.T) {
 	params := DefaultParams(IQTreeMethodDefinition(SequenceProtein))
 	params["iqtree.ufboot"] = "1000"
@@ -94,8 +109,29 @@ func TestSplitIQTreeExtraArgsPreservesWindowsPaths(t *testing.T) {
 }
 
 func TestParseIQTreeSelectedModel(t *testing.T) {
-	got := parseIQTreeSelectedModel("Best-fit model: TIM2+F+I+G4 chosen according to BIC")
+	report := "Best-fit model: TIM2+F+I+G4 chosen according to BIC"
+	got := parseIQTreeSelectedModel(report)
 	if got != "TIM2+F+I+G4" {
 		t.Fatalf("selected model = %q", got)
+	}
+	if criterion := parseIQTreeSelectionCriterion(report); criterion != "BIC" {
+		t.Fatalf("selection criterion = %q", criterion)
+	}
+}
+
+func TestBuildIQTreeDecisionSummaryExplainsAutomaticChoices(t *testing.T) {
+	plan := RunPlan{Kind: SequenceProtein, Settings: DefaultTreeSettings()}
+	plan.Settings.InferenceProgram = InferenceProgramIQTree3
+	plan.Settings.TreeMethod = TreeIQTree3
+	plan.Settings.TreeParams = DefaultParams(IQTreeMethodDefinition(SequenceProtein))
+	summary := buildIQTreeDecisionSummary(plan, "TIM2+F+I+G4", "Best-fit model: TIM2+F+I+G4 chosen according to BIC")
+	if summary.Title != "Inference decision summary" || len(summary.Entries) < 6 {
+		t.Fatalf("decision summary = %#v", summary)
+	}
+	joined := AnalysisDetailsPlainText([]AnalysisDetailGroup{summary})
+	for _, expected := range []string{"TIM2+F+I+G4", "ModelFinder", "BIC", "Maximum likelihood", "AUTO", "protein", "→"} {
+		if !strings.Contains(joined, expected) {
+			t.Fatalf("decision summary %q does not contain %q", joined, expected)
+		}
 	}
 }

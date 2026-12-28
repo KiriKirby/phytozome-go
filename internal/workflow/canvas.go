@@ -525,7 +525,7 @@ func (w *BlastWizard) ensureCanvasTreeInferenceProgram(ctx context.Context, sett
 	if settings.InferenceProgram != phylo.InferenceProgramIQTree3 {
 		return nil
 	}
-	status, checkErr := iqtreemanager.CheckLatest(ctx)
+	status, checkErr := w.checkCanvasIQTreeLatestWithProgress(ctx)
 	if checkErr != nil {
 		if status.Installed {
 			return nil
@@ -570,6 +570,29 @@ func (w *BlastWizard) ensureCanvasTreeInferenceProgram(ctx context.Context, sett
 		return struct{}{}, nil
 	})
 	return err
+}
+
+func (w *BlastWizard) checkCanvasIQTreeLatestWithProgress(ctx context.Context) (iqtreemanager.Status, error) {
+	if w.suppressTaskModals {
+		return iqtreemanager.CheckLatest(ctx)
+	}
+	return tui.RunProgressTaskValueContext(tui.TaskPage{
+		Path:        w.tuiPath("Startup", "Explore", "Canvas", "Tree tools", "IQ-TREE 3"),
+		Title:       "Checking IQ-TREE 3",
+		Description: "Checking the installed IQ-TREE 3 version and the latest official release for this operating system.",
+		Initial:     "Contacting the official IQ-TREE release service...",
+		Total:       1,
+		CancelError: prompt.ErrBackToRowSelection,
+	}, func(taskCtx context.Context, update func(int, string)) (iqtreemanager.Status, error) {
+		progress := safeProgress(update)
+		progress(0, "Contacting the official IQ-TREE release service...")
+		status, err := iqtreemanager.CheckLatest(taskCtx)
+		if err != nil {
+			return status, err
+		}
+		progress(1, "IQ-TREE 3 version check complete.")
+		return status, nil
+	})
 }
 
 func (w *BlastWizard) openCanvasTreeViewerWithProgress(ctx context.Context, state *canvasLaunchState, settings phylo.TreeSettings) error {

@@ -171,6 +171,7 @@ func (r IQTreeRuntime) Run(ctx context.Context, plan RunPlan) (RunResult, error)
 	stdoutText := readTextBestEffort(stdoutPath)
 	stderrText := readTextBestEffort(stderrPath)
 	selectedModel := parseIQTreeSelectedModel(reportText + "\n" + logText)
+	decisionSummary := buildIQTreeDecisionSummary(plan, selectedModel, reportText+"\n"+logText)
 	response := IQTreeRuntimeResponse{
 		SchemaVersion: 1, Runtime: "iqtree3", Version: version, CompletedAt: time.Now(), SelectedModel: selectedModel,
 		Command: append([]string{executable}, args...), Artifacts: request.Artifacts, ReportPath: reportPath, LogPath: logPath,
@@ -183,6 +184,7 @@ func (r IQTreeRuntime) Run(ctx context.Context, plan RunPlan) (RunResult, error)
 	finalPlan.RuntimeRequest = string(requestJSON)
 	finalPlan.RuntimeResponse = string(responseJSON)
 	extra := []AnalysisDetailGroup{
+		decisionSummary,
 		{Title: "Alignment stage", Entries: []AnalysisDetailEntry{{Name: "Program", Value: "MEGA 12.1 PHgo runtime"}, {Name: "Complete MEGA request", Value: megaResult.Plan.RuntimeRequest}, {Name: "Complete MEGA response", Value: megaResult.Plan.RuntimeResponse}}},
 		{Title: "IQ-TREE model selection", Entries: []AnalysisDetailEntry{{Name: "Selected model", Value: selectedModel}, {Name: "Full .iqtree report", Value: reportText}}},
 		{Title: "IQ-TREE execution log", Entries: []AnalysisDetailEntry{{Name: "Full log", Value: logText}, {Name: "Standard output", Value: stdoutText}, {Name: "Standard error", Value: stderrText}}},
@@ -198,6 +200,55 @@ func (r IQTreeRuntime) Run(ctx context.Context, plan RunPlan) (RunResult, error)
 		errorText = iqtreeErrorText(stderrPath, logPath, runErr)
 	}
 	return RunResult{Plan: finalPlan, ArtifactDir: finalPlan.BaseDir, StdoutPath: stdoutPath, StderrPath: stderrPath, SummaryPath: filepath.Join(plan.BaseDir, "runtime-summary.txt"), SelectedNewick: newickPath, ErrorText: errorText}, runErr
+}
+
+func buildIQTreeDecisionSummary(plan RunPlan, selectedModel string, reportText string) AnalysisDetailGroup {
+	params := plan.Settings.TreeParams
+	modelMode := strings.TrimSpace(params["iqtree.model"])
+	if modelMode == "" {
+		modelMode = "MFP"
+	}
+	criterion := parseIQTreeSelectionCriterion(reportText)
+	if criterion == "" {
+		criterion = strings.TrimSpace(params["iqtree.merit"])
+	}
+	if criterion == "" {
+		criterion = "BIC"
+	}
+	sequenceMode := strings.TrimSpace(params["iqtree.seqtype"])
+	if sequenceMode == "" {
+		sequenceMode = "AUTO"
+	}
+	inputKind := strings.TrimSpace(string(plan.Kind))
+	if inputKind == "" {
+		inputKind = "aligned input"
+	}
+	modelDecision := "Fixed model supplied to IQ-TREE"
+	modelStep := "Use configured model " + modelMode
+	if strings.HasPrefix(strings.ToUpper(modelMode), "MF") || strings.Contains(strings.ToUpper(modelMode), "TEST") {
+		modelDecision = "Automatic ModelFinder comparison using " + criterion
+		modelStep = "ModelFinder compares candidate models (" + criterion + ")"
+	}
+	searchMode := "Standard IQ-TREE maximum-likelihood search"
+	if strings.EqualFold(strings.TrimSpace(params["iqtree.fast"]), "On") {
+		searchMode = "FastTree-like IQ-TREE maximum-likelihood search (--fast)"
+	}
+	flow := strings.Join([]string{
+		"MEGA alignment",
+		"IQ-TREE sequence type " + sequenceMode + " → " + inputKind,
+		modelStep,
+		"Final model " + strings.TrimSpace(selectedModel),
+		searchMode,
+		"Final tree",
+	}, " → ")
+	return AnalysisDetailGroup{Title: "Inference decision summary", Entries: []AnalysisDetailEntry{
+		{Name: "Decision flow", Value: flow},
+		{Name: "Final selected model", Value: strings.TrimSpace(selectedModel)},
+		{Name: "Model selection", Value: modelDecision},
+		{Name: "Sequence-type handling", Value: sequenceMode + " → " + inputKind},
+		{Name: "Inference algorithm", Value: "Maximum likelihood (ML)"},
+		{Name: "Tree search", Value: searchMode},
+	}}
 }
 
 func BuildIQTreeArgs(params map[string]string, alignedPath string, prefix string) ([]string, error) {
@@ -344,6 +395,20 @@ func parseIQTreeSelectedModel(text string) string {
 		}
 	}
 	return "IQ-TREE report did not expose a single selected-model line"
+}
+
+func parseIQTreeSelectionCriterion(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		lower := strings.ToLower(strings.TrimSpace(line))
+		marker := "chosen according to "
+		if index := strings.Index(lower, marker); index >= 0 {
+			value := strings.Trim(strings.TrimSpace(line[index+len(marker):]), ".;:()[]")
+			if fields := strings.Fields(value); len(fields) > 0 {
+				return fields[0]
+			}
+		}
+	}
+	return ""
 }
 
 func iqtreeErrorText(stderrPath string, logPath string, runErr error) string {

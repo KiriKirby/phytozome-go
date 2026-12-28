@@ -40,6 +40,11 @@ before replacing the managed copy. Declining an update keeps the installed
 version; declining the first download leaves IQ-TREE unavailable until the user
 selects it again or refreshes and approves installation.
 
+The release check runs inside a visible, cancellable progress page. The Canvas
+page is intentionally stopped before the check, so the progress page is shown
+before any network request instead of leaving an unexplained blank terminal
+while GitHub responds.
+
 The managed directory is `iqtree3/` beside the application. Installation is
 staged, version-probed, and atomically swapped. PHgo selects the official asset
 for Windows amd64, Linux amd64/arm64, or macOS amd64/arm64. A platform without
@@ -58,7 +63,12 @@ ignored. The IQ-TREE `.treefile` is the rendered tree. This preserves existing
 alignment semantics and avoids implementing biological alignment in Go.
 
 The default IQ-TREE model setting is `MFP`, enabling ModelFinder followed by
-tree inference, and PHgo explicitly sends seed `1` for reproducibility. Other
+maximum-likelihood tree inference, and PHgo explicitly sends seed `1` for
+reproducibility. IQ-TREE's phylogenetic inference algorithm is maximum
+likelihood; the tree-method selector and the first core setting state this
+explicitly. `Model / ModelFinder mode` controls the substitution model or
+automatic model-selection workflow, rather than selecting a different tree
+algorithm. Other
 displayed values mirror upstream defaults and are omitted when unchanged so an
 unrelated control such as dating cannot accidentally activate a mode. The
 default thread setting is `AUTO`, bounded by the machine's logical CPU count
@@ -83,4 +93,9 @@ grouped `analysis_details` with:
 
 The browser File tab contains an Analysis `Details` command outside the File
 group. It opens a right sidebar and `Copy all` copies every group. MEGA runs use
-the same audit surface.
+the same audit surface. IQ-TREE runs begin with a visual inference-decision
+summary: an arrow flow from MEGA alignment through sequence-type handling,
+ModelFinder or the fixed-model path, the selection criterion and final selected
+model, maximum-likelihood search, and the final tree. Raw settings, commands,
+reports, and logs remain in later audit groups instead of replacing this human-
+readable explanation.

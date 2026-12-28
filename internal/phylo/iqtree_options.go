@@ -35,7 +35,7 @@ func IQTreeMethodDefinition(kind SequenceKind) MethodDefinition {
 	}
 	return MethodDefinition{
 		ID:            string(TreeIQTree3),
-		Label:         "IQ-TREE 3 automatic/model-configurable inference",
+		Label:         "Maximum likelihood (IQ-TREE 3; ModelFinder optional)",
 		RuntimeMethod: "iqtree3",
 		SequenceKinds: []SequenceKind{kind},
 		Parameters:    parameters,
@@ -75,6 +75,9 @@ func IQTreeParameterGroups(kind SequenceKind) []IQTreeParameterGroup {
 		}
 		byGroup[option.Group] = append(byGroup[option.Group], param)
 	}
+	byGroup["core"] = append([]ParameterDefinition{
+		readOnlyStringParam("iqtree.inference_algorithm", "Inference algorithm", "Maximum likelihood (ML) tree search"),
+	}, byGroup["core"]...)
 	groups := make([]IQTreeParameterGroup, 0, len(order))
 	for _, id := range order {
 		params := byGroup[id]
