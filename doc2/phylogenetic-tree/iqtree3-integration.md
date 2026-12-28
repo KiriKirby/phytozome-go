@@ -74,7 +74,17 @@ alignment semantics and avoids implementing biological alignment in Go.
 
 The default IQ-TREE model setting is `MFP`, enabling ModelFinder followed by
 maximum-likelihood tree inference, and PHgo explicitly sends seed `1` for
-reproducibility. IQ-TREE's phylogenetic inference algorithm is maximum
+reproducibility. The model control is a drop-down containing ModelFinder modes
+and common fixed protein/DNA models, including `JTT`. Choose `JTT` to fix the
+model directly. For a composable expression such as `JTT+F+G4`, choose
+`CUSTOM`; the adjacent custom-expression field then appears. Parameters with a
+finite upstream value set use drop-downs or checkboxes, while numbers, paths,
+taxon lists, and intrinsically composable expressions remain text fields. All
+sidebar text fields accept Backspace/Delete and the standard Ctrl-D/Ctrl-W/
+Ctrl-U editing keys. A starting-tree value is checked before launch and must be
+`PARS`, `RAND`, or `FILE`; choosing `FILE` reveals the path field, which must
+name an existing tree file. This prevents an invalid path from
+reaching an upstream Windows crash path. IQ-TREE's phylogenetic inference algorithm is maximum
 likelihood; the tree-method selector and the first core setting state this
 explicitly. `Model / ModelFinder mode` controls the substitution model or
 automatic model-selection workflow, rather than selecting a different tree

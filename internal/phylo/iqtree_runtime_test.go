@@ -44,6 +44,28 @@ func TestIQTreeMethodMakesMaximumLikelihoodExplicit(t *testing.T) {
 	}
 }
 
+func TestIQTreeModelIsPicklistWithFixedAndCustomChoices(t *testing.T) {
+	option, ok := IQTreeOptionByID("iqtree.model")
+	if !ok {
+		t.Fatal("missing IQ-TREE model option")
+	}
+	joined := "|" + strings.Join(option.Options, "|") + "|"
+	for _, expected := range []string{"MFP", "JTT", "LG", "GTR", "CUSTOM"} {
+		if !strings.Contains(joined, "|"+expected+"|") {
+			t.Fatalf("model choices %q do not contain %q", joined, expected)
+		}
+	}
+}
+
+func TestIQTreeFiniteChoiceParametersArePicklists(t *testing.T) {
+	for _, id := range []string{"iqtree.seqtype", "iqtree.starting_tree", "iqtree.threads", "iqtree.merge", "iqtree.sampling", "iqtree.msub", "iqtree.merit", "iqtree.symtest_type"} {
+		option, ok := IQTreeOptionByID(id)
+		if !ok || len(option.Options) == 0 {
+			t.Fatalf("finite-choice option %q is not a picklist: %#v", id, option)
+		}
+	}
+}
+
 func TestBuildIQTreeArgsUsesManagedInputAndAutoThreads(t *testing.T) {
 	params := DefaultParams(IQTreeMethodDefinition(SequenceProtein))
 	params["iqtree.ufboot"] = "1000"
@@ -75,6 +97,28 @@ func TestBuildIQTreeArgsOmitsAutoThreadLimitForFixedThreads(t *testing.T) {
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "-T 4") || strings.Contains(joined, "--threads-max") {
 		t.Fatalf("fixed-thread args = %q", joined)
+	}
+}
+
+func TestBuildIQTreeArgsUsesCustomModelExpression(t *testing.T) {
+	params := DefaultParams(IQTreeMethodDefinition(SequenceProtein))
+	params["iqtree.model"] = "CUSTOM"
+	params["iqtree.model_custom"] = "JTT+F+G4"
+	args, err := BuildIQTreeArgs(params, "aligned.fasta", "tree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if joined := strings.Join(args, " "); !strings.Contains(joined, "-m JTT+F+G4") || strings.Contains(joined, "CUSTOM") {
+		t.Fatalf("custom model args = %q", joined)
+	}
+}
+
+func TestBuildIQTreeArgsRejectsInvalidStartingTreeBeforeIQTreeCrash(t *testing.T) {
+	params := DefaultParams(IQTreeMethodDefinition(SequenceProtein))
+	params["iqtree.starting_tree"] = "d"
+	_, err := BuildIQTreeArgs(params, "aligned.fasta", "tree")
+	if err == nil || !strings.Contains(err.Error(), "PARS, RAND") {
+		t.Fatalf("invalid starting-tree error = %v", err)
 	}
 }
 

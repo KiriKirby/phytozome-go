@@ -253,12 +253,24 @@ func buildIQTreeDecisionSummary(plan RunPlan, selectedModel string, reportText s
 
 func BuildIQTreeArgs(params map[string]string, alignedPath string, prefix string) ([]string, error) {
 	args := []string{"-s", alignedPath, "--prefix", prefix}
-	managed := map[string]bool{"iqtree.threads": true, "iqtree.threads_max": true}
+	managed := map[string]bool{"iqtree.threads": true, "iqtree.threads_max": true, "iqtree.model_custom": true, "iqtree.starting_tree_file": true}
 	for _, option := range IQTreeOptions() {
 		if option.ID == "iqtree.extra_args" || managed[option.ID] {
 			continue
 		}
 		value := strings.TrimSpace(params[option.ID])
+		if option.ID == "iqtree.model" && strings.EqualFold(value, "CUSTOM") {
+			value = strings.TrimSpace(params["iqtree.model_custom"])
+			if value == "" {
+				return nil, fmt.Errorf("CUSTOM model requires a model expression, for example JTT+F+G4")
+			}
+		}
+		if option.ID == "iqtree.starting_tree" && strings.EqualFold(value, "FILE") {
+			value = strings.TrimSpace(params["iqtree.starting_tree_file"])
+			if value == "" {
+				return nil, fmt.Errorf("starting tree FILE mode requires an existing tree file")
+			}
+		}
 		if value == "" || strings.EqualFold(value, "Off") || (option.ID == "iqtree.seqtype" && strings.EqualFold(value, "AUTO")) {
 			continue
 		}
@@ -270,6 +282,12 @@ func BuildIQTreeArgs(params map[string]string, alignedPath string, prefix string
 		}
 		if option.ID == "iqtree.no_outfiles" && strings.EqualFold(value, "On") {
 			return nil, fmt.Errorf("--no-outfiles is incompatible with PHgo because the viewer requires IQ-TREE's .treefile")
+		}
+		if option.ID == "iqtree.starting_tree" && !strings.EqualFold(value, "PARS") && !strings.EqualFold(value, "RAND") {
+			info, err := os.Stat(value)
+			if err != nil || info.IsDir() {
+				return nil, fmt.Errorf("starting tree must be PARS, RAND, or an existing tree file: %q", value)
+			}
 		}
 		args = append(args, option.Flag)
 		if option.RequiresValue {

@@ -881,6 +881,22 @@ func TestCanvasTreePanelBuildsAlignPageFields(t *testing.T) {
 	}
 }
 
+func TestCanvasTreeSidebarInputSupportsEditingAndDeletionKeys(t *testing.T) {
+	input := tview.NewInputField().SetText("abcd")
+	for _, event := range []*tcell.EventKey{
+		tcell.NewEventKey(tcell.KeyBackspace2, 0, tcell.ModNone),
+		tcell.NewEventKey(tcell.KeyCtrlW, 0, tcell.ModNone),
+	} {
+		if !inputFieldEditKey(event) {
+			t.Fatalf("input editing key %v was not forwarded", event.Key())
+		}
+		deliverInputFieldKey(input, event, nil)
+	}
+	if got := input.GetText(); got != "" {
+		t.Fatalf("sidebar input after deletion = %q, want empty", got)
+	}
+}
+
 func TestCanvasTreePanelBuildsConversionPageFirst(t *testing.T) {
 	panel := CanvasTreePanel{
 		State: CanvasTreePanelState{

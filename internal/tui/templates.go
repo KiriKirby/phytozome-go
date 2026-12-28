@@ -1701,6 +1701,10 @@ func cloneStringMapTUI(values map[string]string) map[string]string {
 func canvasTreeParamVisible(param CanvasTreeParameter, params map[string]string) bool {
 	id := strings.ToLower(strings.TrimSpace(param.ID))
 	switch id {
+	case "iqtree.model_custom":
+		return strings.EqualFold(canvasTreeParamByID(params, "iqtree.model"), "CUSTOM")
+	case "iqtree.starting_tree_file":
+		return strings.EqualFold(canvasTreeParamByID(params, "iqtree.starting_tree"), "FILE")
 	case "gamma_parameter", "discrete_gamma_categories":
 		return strings.Contains(strings.ToLower(canvasTreeParamByID(params, "rates_among_sites")), "gamma")
 	case "number_of_initial_trees":
@@ -1754,7 +1758,7 @@ func canvasTreeReadOnlyParamText(param CanvasTreeParameter, params map[string]st
 
 func canvasTreeParamMayAffectVisibility(id string) bool {
 	switch strings.ToLower(strings.TrimSpace(id)) {
-	case "rates_among_sites", "initial_tree_for_ml", "phylogeny_test", "gaps_missing_data", "mp_search_method":
+	case "rates_among_sites", "initial_tree_for_ml", "phylogeny_test", "gaps_missing_data", "mp_search_method", "iqtree.model", "iqtree.starting_tree":
 		return true
 	default:
 		return false
@@ -13412,7 +13416,9 @@ func inputFieldEditKey(event *tcell.EventKey) bool {
 		return false
 	}
 	switch event.Key() {
-	case tcell.KeyRune, tcell.KeyBackspace, tcell.KeyBackspace2, tcell.KeyDelete, tcell.KeyLeft, tcell.KeyRight, tcell.KeyHome, tcell.KeyEnd:
+	case tcell.KeyRune, tcell.KeyBackspace, tcell.KeyBackspace2, tcell.KeyDelete,
+		tcell.KeyCtrlD, tcell.KeyCtrlK, tcell.KeyCtrlU, tcell.KeyCtrlW,
+		tcell.KeyLeft, tcell.KeyRight, tcell.KeyHome, tcell.KeyEnd:
 		return true
 	default:
 		return false

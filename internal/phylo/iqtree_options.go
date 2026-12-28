@@ -114,6 +114,21 @@ func iqBool(group, id, flag, label string) IQTreeOption {
 	return IQTreeOption{Group: group, ID: id, Flag: flag, Label: label, Options: []string{"Off", "On"}}
 }
 
+// iqTreeModelChoices keeps the common automatic workflows and built-in
+// substitution models one keystroke away. IQ-TREE model expressions are
+// composable, so CUSTOM deliberately remains available for expressions such
+// as JTT+F+G4 and user-defined models.
+func iqTreeModelChoices() []string {
+	return []string{
+		"MFP", "MF", "TEST", "TESTONLY",
+		"JTT", "LG", "WAG", "Dayhoff", "DCMut", "VT", "Blosum62", "PMB",
+		"mtREV", "mtMAM", "mtART", "mtZOA", "mtMet", "mtVer", "mtInv",
+		"cpREV", "rtREV", "HIVb", "HIVw", "FLU",
+		"GTR", "HKY", "TN", "TNe", "K2P", "K3P", "JC", "F81", "SYM",
+		"CUSTOM",
+	}
+}
+
 // IQTreeOptions is audited against IQ-TREE 3.1.4 utils/tools.cpp::parseArg and
 // the official --help output. extra_args is deliberately retained so a newer
 // binary's newly introduced or expert-only switches remain reachable before a
@@ -121,9 +136,11 @@ func iqBool(group, id, flag, label string) IQTreeOption {
 func IQTreeOptions() []IQTreeOption {
 	maxThreads := strconv.Itoa(maxIntRegistry(1, runtime.NumCPU()))
 	return []IQTreeOption{
-		iqRequiredValue("core", "iqtree.model", "-m", "Model / ModelFinder mode", "MFP"),
+		iqRequiredValue("core", "iqtree.model", "-m", "Model / ModelFinder mode", "MFP", iqTreeModelChoices()...),
+		iqValue("core", "iqtree.model_custom", "", "Custom model expression (used when CUSTOM)", ""),
 		iqValue("core", "iqtree.seqtype", "--seqtype", "Sequence type", "AUTO", "AUTO", "BIN", "DNA", "AA", "NT2AA", "CODON", "MORPH"),
-		iqValue("core", "iqtree.starting_tree", "-t", "Starting tree file or PARS/RAND", ""),
+		iqValue("core", "iqtree.starting_tree", "-t", "Starting tree", "", "", "PARS", "RAND", "FILE"),
+		iqValue("core", "iqtree.starting_tree_file", "", "Starting tree file (used when FILE)", ""),
 		iqValue("core", "iqtree.outgroup", "-o", "Outgroup taxa (comma separated)", ""),
 		iqRequiredValue("core", "iqtree.seed", "--seed", "Random seed", "1"),
 		iqValue("core", "iqtree.memory", "--mem", "Maximum RAM (G, M or %)", ""),
@@ -197,7 +214,7 @@ func IQTreeOptions() []IQTreeOption {
 		iqValue("model", "iqtree.nn_path_model", "--nn-path-model", "Substitution-model ONNX file", ""),
 		iqValue("model", "iqtree.nn_path_rates", "--nn-path-rates", "Rate-alpha ONNX file", ""),
 		iqValue("model", "iqtree.mset", "--mset", "Restricted model set/program", ""),
-		iqValue("model", "iqtree.msub", "--msub", "Amino-acid model source", ""),
+		iqValue("model", "iqtree.msub", "--msub", "Amino-acid model source", "", "", "nuclear", "mitochondrial", "chloroplast", "viral"),
 		iqValue("model", "iqtree.mfreq", "--mfreq", "State-frequency candidates", ""),
 		iqValue("model", "iqtree.mrate", "--mrate", "Rate-heterogeneity candidates", ""),
 		iqValue("model", "iqtree.cmin", "--cmin", "Minimum FreeRate categories", "2"),
