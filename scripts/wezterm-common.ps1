@@ -25,10 +25,21 @@ function Get-PreparedWindowsWezTermDir {
     return (Join-Path (Get-WindowsWezTermCacheRoot $RepoRoot) "prepared-$Tag")
 }
 
+function Get-LatestWezTermRelease {
+    $gh = Get-Command gh -ErrorAction SilentlyContinue
+    if ($gh) {
+        $json = (& $gh.Source api repos/wezterm/wezterm/releases/latest | Out-String)
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($json)) {
+            return ($json | ConvertFrom-Json)
+        }
+    }
+    return Invoke-RestMethod -Uri "https://api.github.com/repos/wezterm/wezterm/releases/latest"
+}
+
 function Resolve-WezTermWindowsRelease {
     param([string]$Version = "latest")
     if ($Version -eq "latest") {
-        $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/wezterm/wezterm/releases/latest"
+        $latest = Get-LatestWezTermRelease
         $tag = [string]$latest.tag_name
         $asset = $latest.assets | Where-Object { $_.name -eq "WezTerm-windows-$tag.zip" } | Select-Object -First 1
         if (-not $asset) { throw "Could not find WezTerm Windows zip asset for release $tag" }
@@ -41,7 +52,7 @@ function Resolve-WezTermWindowsRelease {
 function Resolve-WezTermLinuxRelease {
     param([string]$Version = "latest")
     if ($Version -eq "latest") {
-        $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/wezterm/wezterm/releases/latest"
+        $latest = Get-LatestWezTermRelease
         $tag = [string]$latest.tag_name
         $asset = $latest.assets | Where-Object { $_.name -eq "WezTerm-$tag-Ubuntu20.04.AppImage" } | Select-Object -First 1
         if (-not $asset) { throw "Could not find WezTerm Linux AppImage asset for release $tag" }
@@ -54,7 +65,7 @@ function Resolve-WezTermLinuxRelease {
 function Resolve-WezTermMacOSRelease {
     param([string]$Version = "latest")
     if ($Version -eq "latest") {
-        $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/wezterm/wezterm/releases/latest"
+        $latest = Get-LatestWezTermRelease
         $tag = [string]$latest.tag_name
         $asset = $latest.assets | Where-Object { $_.name -eq "WezTerm-macos-$tag.zip" } | Select-Object -First 1
         if (-not $asset) { throw "Could not find WezTerm macOS zip asset for release $tag" }
