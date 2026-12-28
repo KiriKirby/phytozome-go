@@ -7,6 +7,14 @@
 
 <body bgcolor="#FFFFFF">
 
+<p>phytozome GO v20261228T080501Z - IQ-TREE workflow clarity</p>
+<p>- Fixes the blank terminal shown after selecting IQ-TREE 3 by displaying a cancellable release-check progress page before the network request.</p>
+<p>- Makes IQ-TREE&#39;s maximum-likelihood inference algorithm explicit in the tree-method selector and core settings while retaining ModelFinder/fixed-model control.</p>
+<p>- Adds a human-readable inference decision flow to Analysis Details: alignment, automatic sequence-type handling, ModelFinder criterion, final selected model, maximum-likelihood search, and final tree.</p>
+<p>- Highlights the final selected model and keeps complete commands, parameters, reports, and logs available for audit and Copy all.</p>
+<p>- Pins Tree Viewer v0.4.2 with checksum-verified assets.</p>
+<p>Assets include Windows amd64, Linux amd64, macOS Intel, macOS Apple Silicon, and SHA256SUMS.txt.</p>
+<p>&nbsp;</p>
 <p>phytozome GO v20261228T062019Z - IQ-TREE 3 inference</p>
 <p>Adds IQ-TREE 3 as an optional system-tree inference backend with grouped inference controls, official release installation, and update prompts.</p>
 <p>Makes PHgo Lite the default system-tree label format and preserves its parsed species, identifier, and symbol metadata.</p>
@@ -1243,27 +1251,6 @@
 <p>- Rebuilt cross-platform binaries in bin/ for Windows amd64, Linux amd64, macOS amd64, and macOS arm64.</p>
 <p>- Included latest workflow/report/filter/family/autolabel/performance updates.</p>
 <p>- Verified with go test ./....</p>
-<p>&nbsp;</p>
-<p>v20260505T202930Z</p>
-<p># phytozome GO v20260505T202930Z</p>
-<p>## Summary</p>
-<p>This release refreshes the desktop binary set with a unified BLAST+ recovery flow.</p>
-<p>## User-visible changes</p>
-<p>- Single-file and multi-file BLAST now share the same missing-BLAST+ recovery sequence.</p>
-<p>- Missing BLAST+ is shown as a Fetch error dialog with Install as the primary action.</p>
-<p>- Installing BLAST+ continues the current BLAST operation instead of forcing users back through program selection.</p>
-<p>- BLAST table and recovery returns now consistently go back to the BLAST input screen.</p>
-<p>- Home buttons were removed from modal dialogs while full-screen Home navigation remains available.</p>
-<p>## Verification</p>
-<p>- Passed go test ./...</p>
-<p>- Passed go vet ./...</p>
-<p>## Assets</p>
-<p>- phytozome-go_v20260505T202930Z_windows_amd64.zip</p>
-<p>- phytozome-go_v20260505T202930Z_linux_amd64.tar.gz</p>
-<p>- phytozome-go_v20260505T202930Z_darwin_amd64.tar.gz</p>
-<p>- phytozome-go_v20260505T202930Z_darwin_arm64.tar.gz</p>
-<p>- phytozome-go_v20260505T202930Z_all.tar.gz</p>
-<p>- SHA256SUMS.txt</p>
 <p>&nbsp;</p>
 </body>
 
