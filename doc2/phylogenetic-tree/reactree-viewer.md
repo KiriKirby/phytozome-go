@@ -5,6 +5,13 @@ The customized Reactree viewer is maintained in the
 Component-owned rendering, interaction, export, snapshot, and UI test contracts
 are indexed in its [documentation](https://github.com/KiriKirby/phytozome-go-tree-viewer/tree/main/docs).
 
+The main application currently pins tree-viewer release `v0.4.3`. Its List and
+Analysis sidebars resize from the left edge, expose selectable text and compact
+close controls, keep exclusion markers stable across Reactree redraws, and
+share the active clade color with list rows. Browser zoom gestures and keyboard
+shortcuts are captured as tree-display percentage changes so the surrounding
+page remains at 100%.
+
 The main application owns the Go viewer service, Canvas session lifecycle, and
 MEGA runtime handoff. It starts a local session at
 `http://127.0.0.1:<port>/sessions/<session_id>`, sends tree/alignment payloads,
