@@ -7,8 +7,12 @@
 
 <body bgcolor="#FFFFFF">
 
+<p>IQ-TREE controls and editing hotfix</p>
+<p>Fixes IQ-TREE fixed-model selection with a JTT-capable model dropdown and custom model expressions. Adds safe starting-tree mode selection and validation to prevent invalid path crashes. Restores deletion and standard editing keys across all system-tree sidebar text fields.</p>
+<p>&nbsp;</p>
 <p>phytozome GO v20261228T083747Z - IQ-TREE alignment handoff fix</p>
-<p>- Fixes intermittent IQ-TREE 3 startup failures reporting No</p>
+<p>Fixes IQ-TREE 3 alignment handoff failures. A fresh MEGA alignment now proceeds directly to IQ-TREE even when the unused temporary MEGA distance-tree stage cannot compare a sequence pair. Previous alignment artifacts are removed before every handoff, while ordinary MEGA inference remains strict.</p>
+<p>Includes Windows amd64, Linux amd64, macOS Intel, macOS Apple Silicon, and SHA256SUMS.txt.</p>
 <p>&nbsp;</p>
 <p>phytozome GO v20261228T080501Z - IQ-TREE workflow clarity</p>
 <p>- Fixes the blank terminal shown after selecting IQ-TREE 3 by displaying a cancellable release-check progress page before the network request.</p>
@@ -1213,30 +1217,6 @@
 <p>- go test ./...</p>
 <p>- go vet ./...</p>
 <p>- Version smoke test: phytozome GO v20260507T104037Z</p>
-<p>## Supported Release Assets</p>
-<p>- Windows amd64</p>
-<p>- Linux amd64</p>
-<p>- macOS amd64</p>
-<p>- macOS arm64</p>
-<p>## Packaged Files</p>
-<p>- phytozome-go_windows_amd64.zip</p>
-<p>- phytozome-go_linux_amd64.zip</p>
-<p>- phytozome-go_darwin_amd64.zip</p>
-<p>- phytozome-go_darwin_arm64.zip</p>
-<p>- SHA256SUMS.txt</p>
-<p>&nbsp;</p>
-<p>v20260507T100713Z</p>
-<p># Release v20260507T100713Z</p>
-<p>## Highlights</p>
-<p>- Refined BLAST external-reference, Family BLAST, and filter settings modals with clearer option wording, sectioned layouts, and better modal sizing.</p>
-<p>- Reworked BLAST filter pagination and second-page layout, including clickable page numbers and safer three-column controls.</p>
-<p>- Moved Family BLAST custom grouping from a checkbox into a dedicated Customize groups (Ctrl+G) action button.</p>
-<p>- Expanded raw export behavior so raw mode writes _raw.xlsx and, when text export is enabled, _raw.txt as well.</p>
-<p>- Synchronized report labels with the updated UI wording and removed the report limitations/data-availability chapter.</p>
-<p>## Validation</p>
-<p>- go test ./...</p>
-<p>- go vet ./...</p>
-<p>- Windows binary version smoke test: phytozome GO v20260507T100713Z</p>
 <p>## Supported Release Assets</p>
 <p>- Windows amd64</p>
 <p>- Linux amd64</p>
